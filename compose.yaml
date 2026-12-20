@@ -1,0 +1,7 @@
+name: ccscoin
+
+services:
+  test:
+    build:
+      context: .
+      target: test

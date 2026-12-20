@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+
+minimumReleaseAge: 4320 # 3 days
+minimumReleaseAgeStrict: true
+allowBuilds:
+  lefthook: true
