@@ -2,14 +2,14 @@
 
 CCS のコインをやり取りするためのシステムです。
 
-> まだ開発環境を用意した段階で、アプリケーションの実装は入っていません。
-
-## 構成（予定）
+## 構成
 
 pnpm workspaces のモノレポです。
 
 | ディレクトリ | 内容                                           |
 | ------------ | ---------------------------------------------- |
+| `apps/api`   | API（Cloudflare Workers + D1）                 |
+| `apps/bot`   | Discord Bot（Docker で動かす）                 |
 | `apps/`      | アプリケーション（API、Web、Discord Bot など） |
 | `packages/`  | アプリ間で共有するコード（型定義など）         |
 
@@ -18,7 +18,7 @@ pnpm workspaces のモノレポです。
 - **Cloudflare Workers（無料枠）** で動かします。CPU 時間は 1 リクエストあたり 10ms までです。
 - データベースは **Cloudflare D1**（SQLite）を使います。
 - Discord Gateway API が必要なもの（リアクションや VC 時間の計測など）だけ、**Bot 用のサーバー上の Docker** で動かします。
-- Web のログインには OIDC を使います。
+- Web のログインは OIDC です。接続先は環境変数で設定します。
 
 ## 開発環境のセットアップ
 
@@ -60,6 +60,27 @@ Docker でテストする場合は、Docker と Docker Compose も必要です�
 | `pnpm docker:test` | Docker 上で lint・型チェック・テスト（CI と同じ） |
 | `pnpm test`        | 各パッケージのテスト（手元で直接実行）            |
 | `pnpm build`       | 各パッケージのビルド                              |
+
+### 4. API と Discord Bot を手元で動かす
+
+1. Discord Developer Portal で Bot を作り、サーバーに招待します。
+2. `.env.example` を `.env` にコピーし、値を埋めます。
+   - `DISCORD_BOT_TOKEN`: Bot のトークン
+   - `OIDC_*`: ログインに使う OIDC の接続先とクライアント
+   - `SESSION_SECRET`: `openssl rand -hex 32` などで作った値
+3. API と Bot をまとめて起動します。
+
+   ```bash
+   pnpm docker:dev
+   ```
+
+   手元用の設定（`compose.dev.yaml`）を重ねて起動します。API は Workers と D1 を手元で真似したもので、本番のデータには触りません。
+
+   `http://localhost:8787/auth/login` から Web にログインできます。ログインすると口座ができ、`WEB_URL` に移ります。
+
+4. ローカルの D1 は `apps/api/.wrangler/state/v3/d1/miniflare-D1DatabaseObject/` の `.sqlite` ファイルです。VS Code の拡張機能 [SQLite Viewer](https://marketplace.visualstudio.com/items?itemName=qwtel.sqlite-viewer) で開くと中身を確認できます。消すときは `apps/api/.wrangler` を削除します。
+
+本番では、Bot 用のサーバーで `docker compose up -d --build bot` を実行して Bot だけを動かします。
 
 ## 開発の流れ
 
