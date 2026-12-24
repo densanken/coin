@@ -1,19 +1,110 @@
+import type { VoiceState } from "discord.js";
 import { Client, Events, GatewayIntentBits } from "discord.js";
+import { ActivityTracker } from "./activity.js";
+import { parseDiscordIds } from "./env.js";
+import { ActivityReporter, sendToApi } from "./reporter.js";
 
-const token = process.env.DISCORD_BOT_TOKEN;
-if (!token) {
-  throw new Error("DISCORD_BOT_TOKEN is not set");
-}
+const requireEnv = (name: string): string => {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is not set`);
+  }
+  return value;
+};
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const token = requireEnv("DISCORD_BOT_TOKEN");
+const apiUrl = requireEnv("API_URL");
+const apiToken = requireEnv("BOT_API_TOKEN");
+const guildIds = parseDiscordIds(
+  "DISCORD_GUILD_IDS",
+  process.env.DISCORD_GUILD_IDS
+);
+
+const REPORT_INTERVAL_MS = 5 * 60 * 1000;
+
+const tracker = new ActivityTracker();
+const reporter = new ActivityReporter(tracker, sendToApi(apiUrl, apiToken));
+
+const report = () =>
+  reporter.flush(Date.now()).catch((error: unknown) => {
+    console.error("failed to report activity", error);
+  });
+
+const isInVoice = (state: VoiceState): boolean =>
+  guildIds.has(state.guild.id) &&
+  state.channelId !== null &&
+  state.channelId !== state.guild.afkChannelId &&
+  state.member?.user.bot !== true;
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildVoiceStates,
+  ],
+});
+
+const inVoiceNow = function* () {
+  for (const guild of client.guilds.cache.values()) {
+    for (const state of guild.voiceStates.cache.values()) {
+      if (isInVoice(state)) {
+        yield state.id;
+      }
+    }
+  }
+};
 
 client.once(Events.ClientReady, (ready) => {
   console.log(`logged in as ${ready.user.tag}`);
+  setInterval(report, REPORT_INTERVAL_MS);
 });
 
+// 切断中の入退室は届かないことがある
+const stopVoice = () => tracker.leaveAllVoice(Date.now());
+const syncVoice = () => tracker.syncVoice(inVoiceNow(), Date.now());
+client.on(Events.ShardReconnecting, stopVoice);
+client.on(Events.ShardDisconnect, stopVoice);
+client.on(Events.ShardReady, syncVoice);
+client.on(Events.ShardResume, syncVoice);
+
+client.on(Events.MessageCreate, (message) => {
+  if (
+    message.inGuild() &&
+    guildIds.has(message.guildId) &&
+    !message.author.bot &&
+    !message.system
+  ) {
+    tracker.recordMessage(message.author.id, message.createdTimestamp);
+  }
+});
+
+client.on(Events.VoiceStateUpdate, (before, after) => {
+  const now = Date.now();
+  if (isInVoice(after)) {
+    tracker.joinVoice(after.id, now);
+  } else if (isInVoice(before)) {
+    tracker.leaveVoice(after.id, now);
+  }
+});
+
+let stopping = false;
+const shutdown = (code: number) => {
+  if (stopping) {
+    return;
+  }
+  stopping = true;
+  stopVoice();
+  void report()
+    .then(() => client.destroy())
+    .finally(() => process.exit(code));
+};
 for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    void client.destroy().then(() => process.exit(0));
+  process.once(signal, () => shutdown(0));
+}
+for (const event of ["uncaughtException", "unhandledRejection"]) {
+  process.once(event, (error: unknown) => {
+    console.error(event, error);
+    shutdown(1);
   });
 }
 

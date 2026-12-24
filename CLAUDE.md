@@ -36,6 +36,7 @@ CCS（densanken）のコインシステム。TypeScript の pnpm モノレポ。
 - 口座（`users`）はログインするアカウント（ID トークンの `sub`）1 つにつき 1 つ。Web へのログイン時に作る（`apps/api/src/accounts.ts` の `syncAccount`）。Discord ID は `discord_accounts` に補助的に持ち、1 つの口座に複数付く。ログインしていない人の口座はない。将来、ログイン前の Discord での活動を `oidc_sub` が NULL の仮の口座に貯めて、ログイン時にまとめる可能性がある。
 - `transactions` は追記専用（UPDATE と DELETE はトリガーで禁止）。誤りは逆向きの取引を足して直す。`balances` は `transactions` の INSERT トリガーで更新するキャッシュ。
 - 残高と取引履歴の照合（`apps/api/src/reconcile.ts`、`index.ts` の `scheduled`）は実装済みだが、Cron を設定していないので今は実行されない。動かすときは `wrangler.jsonc` に `triggers.crons` を足す。
+- 活動へのポイント付与: Bot が `DISCORD_GUILD_IDS` のサーバーだけで、チャットの時刻と VC にいた時間帯を貯め、5 分ごとに `POST /bot/activity`（`BOT_API_TOKEN` の Bearer 認証）へまとめて送る。クールタイム・VC の重なり・換算・上限は口座単位で API が判定する（`apps/api/src/rewards.ts`、規則は `planFor` で選ぶ）。記録は `apps/api/src/activity.ts`。集計（`activity_progress`）はその日の分だけ持ち、前日より前の行は削除する。報告 ID で二重計上を防ぎ、送れなかった報告は Bot が同じ ID で送り直す。
 - 本番で Docker を使うのは、Discord Gateway API が必要な Bot だけ。スラッシュコマンドは Workers の HTTP interactions で受ける。
 - 認証は差し替えやすく作る。
 

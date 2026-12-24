@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
 } from "drizzle-orm/sqlite-core";
@@ -61,4 +62,24 @@ export const balances = sqliteTable(
     balance: integer("balance").notNull(),
   },
   (table) => [check("balances_balance_check", sql`${table.balance} >= 0`)]
+);
+
+// WITHOUT ROWID は migrations/0002_activity.sql を手で直している
+export const activityProgress = sqliteTable(
+  "activity_progress",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    kind: text("kind").notNull(),
+    // 日本時間 0 時（ミリ秒）
+    windowStart: integer("window_start").notNull(),
+    // チャットは件数、VC はミリ秒
+    units: integer("units").notNull(),
+    points: integer("points").notNull(),
+    // ミリ秒
+    lastAt: integer("last_at").notNull(),
+    lastReportId: text("last_report_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.kind] })]
 );

@@ -13,6 +13,7 @@ export default defineConfig({
           OIDC_REDIRECT_URI: "https://coin.test/auth/callback",
           SESSION_SECRET: "test-session-secret",
           WEB_URL: "https://coin.test/",
+          BOT_API_TOKEN: "test-bot-token",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
       },
