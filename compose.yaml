@@ -5,3 +5,13 @@ services:
     build:
       context: .
       target: test
+
+  bot:
+    build:
+      context: .
+      target: bot
+    env_file:
+      # CI には .env がない
+      - path: .env
+        required: false
+    restart: unless-stopped

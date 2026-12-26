@@ -21,13 +21,22 @@ CCS（densanken）のコインシステム。TypeScript の pnpm モノレポ。
 
 - 本番は Cloudflare Workers。Docker は開発・テスト環境と、Discord Gateway Bot の実行に使う。テストは Docker（`Dockerfile` の `test` ステージ、`compose.yaml` の `test` サービス）で動かす。
 - `apps/*`: アプリ。`packages/*`: 共有コード。
+  - `apps/api`: Workers の API。JSON だけを返し、画面は持たない（画面は別の Web から呼ぶ。お金の処理はここに残す）。OIDC の接続先に依存するのは `src/oidc.ts` だけ。
+  - `apps/bot`: Discord Gateway Bot（Docker の `bot` ステージ、`compose.yaml` の `bot` サービス）。D1 には直接触らず API を呼ぶ。
+- `compose.yaml` は本番の Bot 用サーバーと CI でも使う（`test` と `bot` だけ）。手元の API（wrangler dev）など開発専用の設定は `compose.dev.yaml` に置き、`pnpm docker:dev` で重ねて使う。
 - TypeScript の設定は `tsconfig.base.json` を extends する。
 - lint とフォーマットは Biome（`biome.json`）。ESLint と Prettier は使わない。
 
 ## 設計上の制約
 
 - 本番は Cloudflare Workers の無料枠。**1 リクエストの CPU は 10ms まで**。重い処理（大量の集計、パスワードハッシュなど）を Worker に置かない。暗号処理は WebCrypto を使う。
+- SQL に値を入れるときは Drizzle のクエリビルダーか `sql` テンプレートの `${値}` を使う（パラメータとして渡される）。文字列の連結や `sql.raw()` に外部からの値を入れない。
 - データベースは Cloudflare D1（SQLite）。無料枠の 1 日あたりの書き込み行数に上限があるので、イベントは 1 件ずつではなくまとめて書く。
+- Web のログイン（OIDC の `authorization_code` と PKCE）: `/auth/login` → 認可サーバー → `/auth/callback`（ID トークンを検証し、userinfo の Discord ID で `syncAccount`）→ `WEB_URL`。ログイン状態は署名付き Cookie（`SESSION_SECRET`）で持ち、D1 には書かない。設定はすべて環境変数（`apps/api/src/env.d.ts`）。
+- 口座（`users`）はログインするアカウント（ID トークンの `sub`）1 つにつき 1 つ。Web へのログイン時に作る（`apps/api/src/accounts.ts` の `syncAccount`）。Discord ID は `discord_accounts` に補助的に持ち、1 つの口座に複数付く。ログインしていない人の口座はない。将来、ログイン前の Discord での活動を `oidc_sub` が NULL の仮の口座に貯めて、ログイン時にまとめる可能性がある。
+- `transactions` は追記専用（UPDATE と DELETE はトリガーで禁止）。誤りは逆向きの取引を足して直す。`balances` は `transactions` の INSERT トリガーで更新するキャッシュ。
+- 残高と取引履歴の照合（`apps/api/src/reconcile.ts`、`index.ts` の `scheduled`）は実装済みだが、Cron を設定していないので今は実行されない。動かすときは `wrangler.jsonc` に `triggers.crons` を足す。
+- 活動へのポイント付与: Bot が `DISCORD_GUILD_IDS` のサーバーだけで、チャットの時刻と VC にいた時間帯を貯め、5 分ごとに `POST /bot/activity`（`BOT_API_TOKEN` の Bearer 認証）へまとめて送る。クールタイム・VC の重なり・換算・上限は口座単位で API が判定する（`apps/api/src/rewards.ts`、規則は `planFor` で選ぶ）。記録は `apps/api/src/activity.ts`。集計（`activity_progress`）はその日の分だけ持ち、前日より前の行は削除する。報告 ID で二重計上を防ぎ、送れなかった報告は Bot が同じ ID で送り直す。
 - 本番で Docker を使うのは、Discord Gateway API が必要な Bot だけ。スラッシュコマンドは Workers の HTTP interactions で受ける。
 - 認証は差し替えやすく作る。
 

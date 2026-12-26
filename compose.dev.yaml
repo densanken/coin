@@ -1,0 +1,39 @@
+services:
+  api:
+    build:
+      context: .
+      target: dev
+    user: ${UID:-1000}:${GID:-1000}
+    working_dir: /app/apps/api
+    command:
+      - sh
+      - -c
+      - wrangler d1 migrations apply DB --local && wrangler dev --ip 0.0.0.0
+    # ホストの localhost で動く認可サーバーに届くようにする
+    network_mode: host
+    environment:
+      PATH: /app/apps/api/node_modules/.bin:/usr/local/bin:/usr/bin:/bin
+      HOME: /tmp
+      WRANGLER_SEND_METRICS: "false"
+      CLOUDFLARE_INCLUDE_PROCESS_ENV: "true"
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      WEB_URL: ${WEB_URL:-}
+      BOT_API_TOKEN: ${BOT_API_TOKEN:-}
+    volumes:
+      - ./apps/api/.wrangler:/app/apps/api/.wrangler
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - 'fetch("http://localhost:8787/health").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))'
+      interval: 5s
+      start_period: 60s
+
+  bot:
+    # 手元の API（localhost:8787）に届くようにする
+    network_mode: host
