@@ -1,10 +1,13 @@
 // ミリ秒
-export type ActivityEvent = {
-  discordId: string;
-  kind: "chat" | "voice";
-  start: number;
-  end: number;
-};
+export type ActivityEvent =
+  | { discordId: string; kind: "chat" | "voice"; start: number; end: number }
+  | {
+      discordId: string;
+      kind: "reaction";
+      messageAuthorDiscordId: string;
+      start: number;
+      end: number;
+    };
 
 export class ActivityTracker {
   #events: ActivityEvent[] = [];
@@ -12,6 +15,20 @@ export class ActivityTracker {
 
   recordMessage(discordId: string, at: number): void {
     this.#events.push({ discordId, kind: "chat", start: at, end: at });
+  }
+
+  recordReaction(
+    discordId: string,
+    messageAuthorDiscordId: string,
+    at: number
+  ): void {
+    this.#events.push({
+      discordId,
+      kind: "reaction",
+      messageAuthorDiscordId,
+      start: at,
+      end: at,
+    });
   }
 
   joinVoice(discordId: string, at: number): void {

@@ -14,4 +14,11 @@ services:
       # CI には .env がない
       - path: .env
         required: false
+    environment:
+      BOT_QUEUE_FILE: /app/data/queue.json
+    volumes:
+      - bot-data:/app/data
     restart: unless-stopped
+
+volumes:
+  bot-data:

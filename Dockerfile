@@ -36,5 +36,6 @@ FROM node:26.15.0-bookworm-slim AS bot
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=bot-build /deploy ./
+RUN mkdir /app/data && chown node:node /app/data
 USER node
 CMD ["node", "dist/main.js"]

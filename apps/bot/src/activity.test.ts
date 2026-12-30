@@ -1,7 +1,14 @@
+import { mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ActivityTracker } from "./activity.js";
 import type { ActivityReport } from "./reporter.js";
-import { ActivityReporter } from "./reporter.js";
+import {
+  ActivityReporter,
+  fileQueueStore,
+  ReportRejectedError,
+} from "./reporter.js";
 
 const minute = 60 * 1000;
 
@@ -81,9 +88,94 @@ describe("ActivityTracker", () => {
       voice("1", 0, 3 * minute),
     ]);
   });
+
+  it("リアクションはした人と、メッセージを書いた人を貯める", () => {
+    const tracker = new ActivityTracker();
+    tracker.recordReaction("1", "2", 1000);
+
+    expect(tracker.drain(minute)).toEqual([
+      {
+        discordId: "1",
+        kind: "reaction",
+        messageAuthorDiscordId: "2",
+        start: 1000,
+        end: 1000,
+      },
+    ]);
+  });
 });
 
 describe("ActivityReporter", () => {
+  it("活動は時刻の順に並べて送る", async () => {
+    const tracker = new ActivityTracker();
+    tracker.joinVoice("1", 0);
+    tracker.recordMessage("2", minute);
+    const sent: ActivityReport[] = [];
+    const reporter = new ActivityReporter(tracker, async (r) => {
+      sent.push(r);
+    });
+
+    await reporter.flush(2 * minute);
+
+    expect(sent[0]?.events).toEqual([
+      voice("1", 0, 2 * minute),
+      chat("2", minute),
+    ]);
+  });
+
+  it("受け付けられない報告は捨てて次を送る", async () => {
+    const tracker = new ActivityTracker();
+    const sent: string[] = [];
+    let reject = true;
+    const reporter = new ActivityReporter(tracker, async (r) => {
+      sent.push(r.events[0]?.discordId ?? "");
+      if (reject) {
+        reject = false;
+        throw new ReportRejectedError(400);
+      }
+    });
+    const error = console.error;
+    console.error = () => {};
+
+    tracker.recordMessage("1", 0);
+    await reporter.flush(0);
+    tracker.recordMessage("2", 0);
+    await reporter.flush(0);
+    console.error = error;
+
+    expect(sent).toEqual(["1", "2"]);
+    expect(reporter.pending).toBe(0);
+  });
+
+  it("送れていない報告はファイルに残し、起動し直しても同じ ID で送る。送り終えたら消す", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ccscoin-bot-"));
+    const path = join(dir, "queue.json");
+    const tracker = new ActivityTracker();
+    tracker.recordMessage("1", 0);
+    const failing = new ActivityReporter(
+      tracker,
+      async () => {
+        throw new Error("network");
+      },
+      fileQueueStore(path)
+    );
+    await expect(failing.flush(0)).rejects.toThrow("network");
+
+    const sent: ActivityReport[] = [];
+    const restarted = new ActivityReporter(
+      new ActivityTracker(),
+      async (r) => {
+        sent.push(r);
+      },
+      fileQueueStore(path)
+    );
+    expect(restarted.pending).toBe(1);
+    await restarted.flush(0);
+
+    expect(sent.map((r) => r.events)).toEqual([[chat("1", 0)]]);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   it("送れなかった報告は同じ ID で送り直し、その間の活動は次の報告に入れる", async () => {
     const tracker = new ActivityTracker();
     const sent: ActivityReport[] = [];

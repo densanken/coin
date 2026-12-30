@@ -1,8 +1,18 @@
 import type { VoiceState } from "discord.js";
-import { Client, Events, GatewayIntentBits } from "discord.js";
+import {
+  Client,
+  Events,
+  GatewayDispatchEvents,
+  GatewayIntentBits,
+} from "discord.js";
 import { ActivityTracker } from "./activity.js";
 import { parseDiscordIds } from "./env.js";
-import { ActivityReporter, sendToApi } from "./reporter.js";
+import {
+  ActivityReporter,
+  fileQueueStore,
+  memoryQueueStore,
+  sendToApi,
+} from "./reporter.js";
 
 const requireEnv = (name: string): string => {
   const value = process.env[name];
@@ -23,7 +33,12 @@ const guildIds = parseDiscordIds(
 const REPORT_INTERVAL_MS = 5 * 60 * 1000;
 
 const tracker = new ActivityTracker();
-const reporter = new ActivityReporter(tracker, sendToApi(apiUrl, apiToken));
+const queueFile = process.env.BOT_QUEUE_FILE;
+const reporter = new ActivityReporter(
+  tracker,
+  sendToApi(apiUrl, apiToken),
+  queueFile ? fileQueueStore(queueFile) : memoryQueueStore()
+);
 
 const report = () =>
   reporter.flush(Date.now()).catch((error: unknown) => {
@@ -41,6 +56,7 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildVoiceStates,
+    GatewayIntentBits.GuildMessageReactions,
   ],
 });
 
@@ -75,6 +91,26 @@ client.on(Events.MessageCreate, (message) => {
     !message.system
   ) {
     tracker.recordMessage(message.author.id, message.createdTimestamp);
+  }
+});
+
+type ReactionAdd = {
+  user_id: string;
+  guild_id?: string;
+  message_author_id?: string;
+  member?: { user?: { bot?: boolean } };
+};
+
+// メッセージがキャッシュになくても書いた人がわかるよう、生のイベントを使う
+client.ws.on(GatewayDispatchEvents.MessageReactionAdd, (data: ReactionAdd) => {
+  if (
+    data.guild_id !== undefined &&
+    guildIds.has(data.guild_id) &&
+    data.member?.user?.bot !== true &&
+    data.message_author_id !== undefined &&
+    data.message_author_id !== data.user_id
+  ) {
+    tracker.recordReaction(data.user_id, data.message_author_id, Date.now());
   }
 });
 
