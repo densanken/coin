@@ -515,7 +515,7 @@ describe("recordActivity", () => {
       expect(await getBalance(db, receiver)).toBe(25 * 10 + 2 * 10);
     });
 
-    it("自分や同じ口座の別アカウント、口座のない相手とのリアクションは数えない", async () => {
+    it("自分や同じ口座の別アカウント、口座のない人からのリアクションは数えない", async () => {
       const [a, alt, stranger] = [discordId(), discordId(), discordId()];
       const userId = await account(a, alt);
 
@@ -523,14 +523,31 @@ describe("recordActivity", () => {
         report([
           ...reactions(a, a, start, 1),
           ...reactions(a, alt, start + minute, 1),
-          ...reactions(a, stranger, start + 2 * minute, 1),
-          ...reactions(stranger, a, start + 3 * minute, 1),
+          ...reactions(stranger, a, start + 2 * minute, 1),
         ]),
         start + 5 * minute
       );
 
       expect(await getBalance(db, userId)).toBe(0);
       expect(await progressOf(userId)).toEqual([]);
+    });
+
+    it("書いた人に口座がなくても、した側には数え、クールタイムもかける", async () => {
+      const [a, stranger, b] = [discordId(), discordId(), discordId()];
+      const giver = await account(a);
+      const receiver = await account(b);
+
+      await record(
+        report([
+          ...reactions(a, stranger, start, 1),
+          ...reactions(a, b, start + 30 * second, 1),
+          ...reactions(a, stranger, start + 2 * minute, 1),
+        ]),
+        start + 5 * minute
+      );
+
+      expect(await getBalance(db, giver)).toBe(2 * 20);
+      expect(await getBalance(db, receiver)).toBe(0);
     });
 
     it("チャットと VC の 1 日の上限とは別に数える", async () => {

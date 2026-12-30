@@ -121,7 +121,7 @@ const buildBatch = async (
   const spansOf = new Map<number, Map<string, Span[]>>();
   const reactionsOf = new Map<
     number,
-    Map<string, { at: number; to: string }[]>
+    Map<string, { at: number; to: string | undefined }[]>
   >();
   for (const event of report.events) {
     const userId = accountOf(event.discordId);
@@ -129,8 +129,9 @@ const buildBatch = async (
       continue;
     }
     if (event.kind === "reaction") {
+      // 書いた人に口座がなければ、した側にだけ数える
       const to = accountOf(event.messageAuthorDiscordId);
-      if (to === undefined || to === userId) {
+      if (event.discordId === event.messageAuthorDiscordId || to === userId) {
         continue;
       }
       const day = dayStartOf(event.start);
@@ -197,7 +198,9 @@ const buildBatch = async (
         }
         last = at;
         add(userId, "reaction_given", 1, at);
-        add(to, "reaction_received", 1, at);
+        if (to !== undefined) {
+          add(to, "reaction_received", 1, at);
+        }
       }
     }
 
