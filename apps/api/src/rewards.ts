@@ -1,5 +1,10 @@
-export const ACTIVITY_KINDS = ["chat", "voice"] as const;
-export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+export const PROGRESS_KINDS = [
+  "chat",
+  "voice",
+  "reaction_given",
+  "reaction_received",
+] as const;
+export type ProgressKind = (typeof PROGRESS_KINDS)[number];
 
 export type Measure =
   | { type: "count"; cooldownMs: number }
@@ -12,12 +17,11 @@ export type RewardRule = {
 };
 
 export type RewardPlan = {
-  dailyCap: number;
-  rules: Record<ActivityKind, RewardRule>;
+  rules: Record<ProgressKind, RewardRule>;
+  dailyCaps: { kinds: ProgressKind[]; points: number }[];
 };
 
 const PLAN: RewardPlan = {
-  dailyCap: 300,
   rules: {
     // 1〜20 件目 5pt、21〜70 件目 1pt
     chat: {
@@ -28,16 +32,49 @@ const PLAN: RewardPlan = {
         { upTo: 70, points: 1 },
       ],
     },
-    // 1 分 1pt
+    // 1 分 1pt、150pt まで
     voice: {
       measure: { type: "duration" },
       unitsPerStep: 60 * 1000,
       tiers: [{ upTo: 150, points: 1 }],
     },
+    // 1〜5 件目 20pt、6〜25 件目 5pt（200pt まで）
+    reaction_given: {
+      measure: { type: "count", cooldownMs: 60 * 1000 },
+      unitsPerStep: 1,
+      tiers: [
+        { upTo: 5, points: 20 },
+        { upTo: 25, points: 5 },
+      ],
+    },
+    // 10pt、上限なし
+    reaction_received: {
+      measure: { type: "count", cooldownMs: 0 },
+      unitsPerStep: 1,
+      tiers: [{ upTo: Number.POSITIVE_INFINITY, points: 10 }],
+    },
   },
+  dailyCaps: [{ kinds: ["chat", "voice"], points: 300 }],
 };
 
+export const SIGNUP_BONUS = 1000;
+
 export const planFor = (_userId: string): RewardPlan => PLAN;
+
+export const roomFor = (
+  plan: RewardPlan,
+  kind: ProgressKind,
+  pointsOf: (kind: ProgressKind) => number
+): number => {
+  let room = Number.POSITIVE_INFINITY;
+  for (const cap of plan.dailyCaps) {
+    if (cap.kinds.includes(kind)) {
+      const used = cap.kinds.reduce((sum, k) => sum + pointsOf(k), 0);
+      room = Math.min(room, cap.points - used);
+    }
+  }
+  return room;
+};
 
 // ミリ秒
 export type Span = { start: number; end: number };

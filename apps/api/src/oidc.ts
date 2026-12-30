@@ -9,12 +9,11 @@ export type OidcConfig = {
 
 export type LoginFlow = { state: string; nonce: string; codeVerifier: string };
 
-export type OidcIdentity = { sub: string; discordIds: string[] };
+export type OidcIdentity = { sub: string };
 
 type Metadata = {
   authorization_endpoint: string;
   token_endpoint: string;
-  userinfo_endpoint: string;
   jwks_uri: string;
 };
 
@@ -75,7 +74,7 @@ export const startLogin = async (
     response_type: "code",
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
-    scope: "openid discord_account",
+    scope: "openid",
     state: flow.state,
     nonce: flow.nonce,
     code_challenge: codeChallenge,
@@ -83,21 +82,6 @@ export const startLogin = async (
   }).toString();
   return { url: url.toString(), flow };
 };
-
-const isDiscordAccounts = (
-  value: unknown
-): value is { accounts: { id: string }[] } =>
-  typeof value === "object" &&
-  value !== null &&
-  "accounts" in value &&
-  Array.isArray(value.accounts) &&
-  value.accounts.every(
-    (account: unknown) =>
-      typeof account === "object" &&
-      account !== null &&
-      "id" in account &&
-      typeof account.id === "string"
-  );
 
 export const finishLogin = async (
   config: OidcConfig,
@@ -137,10 +121,7 @@ export const finishLogin = async (
   if (!tokenResponse.ok) {
     throw new Error(`token request failed: ${tokenResponse.status}`);
   }
-  const token = (await tokenResponse.json()) as {
-    access_token: string;
-    id_token: string;
-  };
+  const token = (await tokenResponse.json()) as { id_token: string };
 
   const { payload } = await jwtVerify(token.id_token, jwks(metadata.jwks_uri), {
     issuer: config.issuer,
@@ -150,24 +131,5 @@ export const finishLogin = async (
   if (payload.nonce !== flow.nonce || payload.sub === undefined) {
     throw new Error("invalid id token");
   }
-
-  const userInfoResponse = await fetch(metadata.userinfo_endpoint, {
-    headers: { authorization: `Bearer ${token.access_token}` },
-  });
-  if (!userInfoResponse.ok) {
-    throw new Error(`userinfo request failed: ${userInfoResponse.status}`);
-  }
-  const userInfo = (await userInfoResponse.json()) as Record<string, unknown>;
-  if (userInfo.sub !== payload.sub) {
-    throw new Error("userinfo subject mismatch");
-  }
-  const discordAccounts =
-    userInfo[new URL("claims/discord_accounts", config.issuer).toString()];
-  if (!isDiscordAccounts(discordAccounts)) {
-    throw new Error("discord accounts are missing");
-  }
-  return {
-    sub: payload.sub,
-    discordIds: discordAccounts.accounts.map((account) => account.id),
-  };
+  return { sub: payload.sub };
 };

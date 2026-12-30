@@ -1,21 +1,16 @@
 import { env } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { app } from "./index.js";
-import { discordAccounts } from "./schema.js";
 
 const ISSUER = "https://auth.test/";
 const CLIENT_ID = "ccscoin-test";
-const DISCORD_CLAIM = `${ISSUER}claims/discord_accounts`;
 
 const keys = await generateKeyPair("Ed25519", { extractable: true });
 const publicJwk = { ...(await exportJWK(keys.publicKey)), kid: "key-1" };
 
 type Provider = {
   sub: string;
-  discordIds: string[];
   idToken?: (nonce: string) => Promise<string>;
 };
 let provider: Provider;
@@ -43,7 +38,6 @@ const fakeProvider = async (input: RequestInfo | URL, init?: RequestInit) => {
       return Response.json({
         authorization_endpoint: `${ISSUER}oauth/authorize`,
         token_endpoint: `${ISSUER}oauth/token`,
-        userinfo_endpoint: `${ISSUER}oauth/userinfo`,
         jwks_uri: `${ISSUER}.well-known/jwks.json`,
       });
     case "/.well-known/jwks.json":
@@ -56,23 +50,13 @@ const fakeProvider = async (input: RequestInfo | URL, init?: RequestInit) => {
         : await signIdToken({ nonce: lastNonce });
       return Response.json({ access_token: "access-token", id_token: idToken });
     }
-    case "/oauth/userinfo":
-      return Response.json({
-        sub: provider.sub,
-        [DISCORD_CLAIM]: {
-          accounts: provider.discordIds.map((id) => ({ id })),
-        },
-      });
     default:
       return new Response(null, { status: 404 });
   }
 };
 
 beforeEach(() => {
-  provider = {
-    sub: crypto.randomUUID(),
-    discordIds: [String(100_000_000_000_000_000n + BigInt(Date.now()))],
-  };
+  provider = { sub: crypto.randomUUID() };
   tokenRequests = [];
   vi.stubGlobal("fetch", fakeProvider);
 });
@@ -116,7 +100,7 @@ it("ログインを始めると、PKCE 付きで認可画面に移る", async ()
     response_type: "code",
     client_id: CLIENT_ID,
     redirect_uri: "https://coin.test/auth/callback",
-    scope: "openid discord_account",
+    scope: "openid",
     code_challenge_method: "S256",
   });
   expect(start.headers.getSetCookie()[0]).toMatch(
@@ -124,7 +108,7 @@ it("ログインを始めると、PKCE 付きで認可画面に移る", async ()
   );
 });
 
-it("ログインすると口座ができ、Discord ID が結び付き、/me で口座が見える", async () => {
+it("初めてログインすると口座ができ、登録ボーナスが付き、/me で口座が見える", async () => {
   const { callback } = await login();
 
   expect(callback.status).toBe(302);
@@ -135,13 +119,7 @@ it("ログインすると口座ができ、Discord ID が結び付き、/me で�
   const response = await me(cookiesOf(callback));
   expect(response.status).toBe(200);
   const body = (await response.json()) as { id: string; balance: number };
-  expect(body.balance).toBe(0);
-  const linked = await drizzle(env.DB)
-    .select({ discordId: discordAccounts.discordId })
-    .from(discordAccounts)
-    .where(eq(discordAccounts.userId, body.id))
-    .all();
-  expect(linked.map((row) => row.discordId)).toEqual(provider.discordIds);
+  expect(body.balance).toBe(1000);
 });
 
 it("同じ人が再びログインすると同じ口座になる", async () => {
@@ -155,6 +133,13 @@ it("同じ人が再びログインすると同じ口座になる", async () => {
     id: string;
   };
   expect(secondMe.id).toBe(firstMe.id);
+  expect(
+    (
+      (await (await me(cookiesOf(second.callback))).json()) as {
+        balance: number;
+      }
+    ).balance
+  ).toBe(1000);
 });
 
 it.each([
@@ -226,10 +211,28 @@ it("ログインしていない、または Cookie が書き換えられてい�
 });
 
 it("ログアウトするとセッションの Cookie を消す", async () => {
-  const response = await app.request("/auth/logout", { method: "POST" }, env);
+  const response = await app.request(
+    "/auth/logout",
+    { method: "POST", headers: { origin: "https://coin.test" } },
+    env
+  );
 
   expect(response.status).toBe(204);
   expect(response.headers.getSetCookie()[0]).toMatch(
     /^ccscoin_session=;.*Max-Age=0/
   );
+});
+
+it.each([
+  ["Origin がない", {}],
+  ["Origin が別のサイト", { origin: "https://evil.test" }],
+])("%s ログアウトは断る", async (_, headers) => {
+  const response = await app.request(
+    "/auth/logout",
+    { method: "POST", headers },
+    env
+  );
+
+  expect(response.status).toBe(403);
+  expect(response.headers.getSetCookie()).toEqual([]);
 });

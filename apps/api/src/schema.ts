@@ -8,22 +8,10 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 
-// oidc_sub が NULL の口座は、ログイン前の活動を貯める仮の口座のために空けてある
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
   oidcSub: text("oidc_sub").unique(),
 });
-
-export const discordAccounts = sqliteTable(
-  "discord_accounts",
-  {
-    discordId: text("discord_id").primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id),
-  },
-  (table) => [index("discord_accounts_user_id_idx").on(table.userId)]
-);
 
 // fromUserId が null は発行（付与）、toUserId が null は消滅（消費）
 export const transactions = sqliteTable(
@@ -64,7 +52,7 @@ export const balances = sqliteTable(
   (table) => [check("balances_balance_check", sql`${table.balance} >= 0`)]
 );
 
-// WITHOUT ROWID は migrations/0002_activity.sql を手で直している
+// WITHOUT ROWID は migrations/0003_activity_reports.sql を手で直している
 export const activityProgress = sqliteTable(
   "activity_progress",
   {
@@ -73,13 +61,27 @@ export const activityProgress = sqliteTable(
       .references(() => users.id),
     kind: text("kind").notNull(),
     // 日本時間 0 時（ミリ秒）
-    windowStart: integer("window_start").notNull(),
-    // チャットは件数、VC はミリ秒
+    day: integer("day").notNull(),
+    // VC はミリ秒、ほかは件数
     units: integer("units").notNull(),
     points: integer("points").notNull(),
     // ミリ秒
-    lastAt: integer("last_at").notNull(),
-    lastReportId: text("last_report_id").notNull(),
+    lastAt: integer("last_at"),
+    version: integer("version").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.kind] })]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.kind, table.day] }),
+    index("activity_progress_day_idx").on(table.day),
+  ]
+);
+
+export const activityReports = sqliteTable(
+  "activity_reports",
+  {
+    id: text("id").primaryKey(),
+    contentHash: text("content_hash").notNull(),
+    // ミリ秒
+    receivedAt: integer("received_at").notNull(),
+  },
+  (table) => [index("activity_reports_received_at_idx").on(table.receivedAt)]
 );

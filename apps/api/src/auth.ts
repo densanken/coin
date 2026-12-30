@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
-import { syncAccount } from "./accounts.js";
+import { ensureAccount } from "./accounts.js";
 import type { LoginFlow, OidcConfig } from "./oidc.js";
 import { finishLogin, startLogin } from "./oidc.js";
 
@@ -26,10 +26,20 @@ const oidcConfig = (env: Cloudflare.Env): OidcConfig => ({
   redirectUri: env.OIDC_REDIRECT_URI,
 });
 
+export const allowedOrigins = <E extends AppEnv>(c: Context<E>): string[] => [
+  new URL(c.env.WEB_URL).origin,
+  new URL(c.req.url).origin,
+];
+
+export const isAllowedOrigin = <E extends AppEnv>(c: Context<E>): boolean => {
+  const origin = c.req.header("origin");
+  return origin !== undefined && allowedOrigins(c).includes(origin);
+};
+
 const now = () => Math.floor(Date.now() / 1000);
 
-export const getSessionUserId = async (
-  c: Context<AppEnv>
+export const getSessionUserId = async <E extends AppEnv>(
+  c: Context<E>
 ): Promise<string | undefined> => {
   const value = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
   if (!value) {
@@ -70,10 +80,7 @@ auth.get("/callback", async (c) => {
     console.error("login failed", error);
     return c.json({ error: "login_failed" }, 400);
   }
-  const userId = await syncAccount(drizzle(c.env.DB), {
-    oidcSub: identity.sub,
-    discordIds: identity.discordIds,
-  });
+  const userId = await ensureAccount(drizzle(c.env.DB), identity.sub, now());
   await setSignedCookie(
     c,
     SESSION_COOKIE,
@@ -85,6 +92,9 @@ auth.get("/callback", async (c) => {
 });
 
 auth.post("/logout", (c) => {
+  if (!isAllowedOrigin(c)) {
+    return c.json({ error: "forbidden" }, 403);
+  }
   deleteCookie(c, SESSION_COOKIE, { ...cookieOptions, path: "/" });
   return c.body(null, 204);
 });

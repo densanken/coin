@@ -2,86 +2,67 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, it } from "vitest";
-import { syncAccount } from "./accounts.js";
-import { discordAccounts, users } from "./schema.js";
+import { ensureAccount } from "./accounts.js";
+import { getBalance } from "./ledger.js";
+import { transactions, users } from "./schema.js";
 
 const db = drizzle(env.DB);
 // DB はテスト間で共有される
 const sub = () => crypto.randomUUID();
-const discordId = () =>
-  String(100_000_000_000_000_000n + BigInt(Math.floor(Math.random() * 1e15)));
-const discordIdsOf = async (userId: string) =>
-  (
-    await db
-      .select({ discordId: discordAccounts.discordId })
-      .from(discordAccounts)
-      .where(eq(discordAccounts.userId, userId))
-      .all()
-  )
-    .map((row) => row.discordId)
-    .sort();
 
-it("初めてのログインで口座を作り、Discord ID を結び付ける", async () => {
+it("初めてのログインで口座を作り、登録ボーナスを 1 回だけ付ける", async () => {
   const oidcSub = sub();
-  const ids = [discordId(), discordId()].sort();
 
-  const userId = await syncAccount(db, { oidcSub, discordIds: ids });
+  const userId = await ensureAccount(db, oidcSub, 1_800_000_000);
 
   expect(
     await db.select().from(users).where(eq(users.id, userId)).get()
   ).toEqual({ id: userId, oidcSub });
-  expect(await discordIdsOf(userId)).toEqual(ids);
+  expect(
+    await db
+      .select({
+        idempotencyKey: transactions.idempotencyKey,
+        fromUserId: transactions.fromUserId,
+        amount: transactions.amount,
+        memo: transactions.memo,
+        createdAt: transactions.createdAt,
+      })
+      .from(transactions)
+      .where(eq(transactions.toUserId, userId))
+  ).toEqual([
+    {
+      idempotencyKey: `signup_bonus:${userId}`,
+      fromUserId: null,
+      amount: 1000,
+      memo: "登録ボーナス",
+      createdAt: 1_800_000_000,
+    },
+  ]);
 });
 
-it("2 回目以降は同じ口座を返し、Discord ID を受け取った一覧に合わせる", async () => {
+it("2 回目以降は同じ口座を返し、ボーナスは増えない", async () => {
   const oidcSub = sub();
-  const kept = discordId();
-  const removed = discordId();
-  const added = discordId();
-  const userId = await syncAccount(db, {
-    oidcSub,
-    discordIds: [kept, removed],
-  });
+  const userId = await ensureAccount(db, oidcSub, 1_800_000_000);
 
-  expect(await syncAccount(db, { oidcSub, discordIds: [kept, added] })).toBe(
-    userId
-  );
+  expect(await ensureAccount(db, oidcSub, 1_800_000_100)).toBe(userId);
+  expect(
+    await Promise.all([
+      ensureAccount(db, oidcSub, 1_800_000_200),
+      ensureAccount(db, oidcSub, 1_800_000_200),
+    ])
+  ).toEqual([userId, userId]);
 
-  expect(await discordIdsOf(userId)).toEqual([added, kept].sort());
+  expect(await getBalance(db, userId)).toBe(1000);
 });
 
-it("別の口座に付いていた Discord ID は付け替える", async () => {
-  const moved = discordId();
-  const before = await syncAccount(db, { oidcSub: sub(), discordIds: [moved] });
-
-  const after = await syncAccount(db, { oidcSub: sub(), discordIds: [moved] });
-
-  expect(await discordIdsOf(before)).toEqual([]);
-  expect(await discordIdsOf(after)).toEqual([moved]);
-});
-
-it("Discord アカウントがすべて外されたら結び付きもすべて消す", async () => {
+it("同時に初めてのログインが来ても口座とボーナスは 1 つ", async () => {
   const oidcSub = sub();
-  const userId = await syncAccount(db, {
-    oidcSub,
-    discordIds: [discordId(), discordId()],
-  });
 
-  await syncAccount(db, { oidcSub, discordIds: [] });
+  const [a, b] = await Promise.all([
+    ensureAccount(db, oidcSub, 1_800_000_000),
+    ensureAccount(db, oidcSub, 1_800_000_000),
+  ]);
 
-  expect(await discordIdsOf(userId)).toEqual([]);
-});
-
-it("Discord ID が D1 のパラメータ数の上限（100）より多くても結び付けられる", async () => {
-  const ids = Array.from({ length: 150 }, discordId).sort();
-
-  const userId = await syncAccount(db, { oidcSub: sub(), discordIds: ids });
-
-  expect(await discordIdsOf(userId)).toEqual(ids);
-});
-
-it("Discord ID がなくても口座は作る", async () => {
-  const userId = await syncAccount(db, { oidcSub: sub(), discordIds: [] });
-
-  expect(await discordIdsOf(userId)).toEqual([]);
+  expect(a).toBe(b);
+  expect(await getBalance(db, a)).toBe(1000);
 });

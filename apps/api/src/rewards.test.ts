@@ -5,6 +5,7 @@ import {
   dayStartOf,
   measure,
   planFor,
+  roomFor,
   settle,
   splitByDay,
 } from "./rewards.js";
@@ -91,7 +92,49 @@ it("1 日の上限までの残りより多くは付与しない", () => {
   expect(
     settle({ units: 0, points: 0 }, 70, plan.rules.chat, 10)
   ).toMatchObject({ granted: 10, points: 10 });
-  expect(plan.dailyCap).toBe(300);
+});
+
+it("チャットと VC は合わせて 1 日 300 ポイントまで、リアクションは別に数える", () => {
+  const points = {
+    chat: 100,
+    voice: 150,
+    reaction_given: 200,
+    reaction_received: 990,
+  };
+  const pointsOf = (kind: keyof typeof points) => points[kind];
+
+  expect(roomFor(plan, "chat", pointsOf)).toBe(50);
+  expect(roomFor(plan, "voice", pointsOf)).toBe(50);
+  expect(roomFor(plan, "reaction_given", pointsOf)).toBe(
+    Number.POSITIVE_INFINITY
+  );
+  expect(roomFor(plan, "reaction_received", pointsOf)).toBe(
+    Number.POSITIVE_INFINITY
+  );
+});
+
+describe("リアクション", () => {
+  it("した側は 1〜5 件目が 20 ポイント、6〜25 件目が 5 ポイントで 1 日 200 ポイントまで", () => {
+    const rule = plan.rules.reaction_given;
+    expect(
+      settle({ units: 0, points: 0 }, 5, rule, Number.POSITIVE_INFINITY)
+    ).toMatchObject({ granted: 100 });
+    expect(
+      settle({ units: 5, points: 100 }, 30, rule, Number.POSITIVE_INFINITY)
+    ).toMatchObject({ granted: 100, points: 200 });
+    expect(rule.measure).toEqual({ type: "count", cooldownMs: 60 * 1000 });
+  });
+
+  it("された側は 1 件 10 ポイントで上限なし", () => {
+    expect(
+      settle(
+        { units: 1000, points: 10_000 },
+        3,
+        plan.rules.reaction_received,
+        Number.POSITIVE_INFINITY
+      )
+    ).toMatchObject({ granted: 30, points: 10_030 });
+  });
 });
 
 it("規則を変えれば効率と上限も変わる", () => {
