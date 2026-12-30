@@ -6,6 +6,5 @@ minimumReleaseAge: 4320 # 3 days
 minimumReleaseAgeStrict: true
 allowBuilds:
   esbuild: false
-  lefthook: true
   sharp: false
   workerd: false

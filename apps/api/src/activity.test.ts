@@ -34,8 +34,8 @@ const account = async (...discordIds: string[]) => {
   const id = crypto.randomUUID();
   const oidcSub = crypto.randomUUID();
   await db.insert(users).values({ id, oidcSub });
-  for (const discordId of discordIds) {
-    subOf.set(discordId, oidcSub);
+  for (const linked of discordIds) {
+    subOf.set(linked, oidcSub);
   }
   return id;
 };

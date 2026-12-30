@@ -43,7 +43,7 @@ const fakeProvider = async (input: RequestInfo | URL, init?: RequestInit) => {
     case "/.well-known/jwks.json":
       return Response.json({ keys: [publicJwk] });
     case "/oauth/token": {
-      const body = new URLSearchParams(String(init?.body));
+      const body = new URLSearchParams(init?.body as string);
       tokenRequests.push(body);
       const idToken = provider.idToken
         ? await provider.idToken(lastNonce)
@@ -118,7 +118,7 @@ it("初めてログインすると口座ができ、登録ボーナスが付き�
 
   const response = await me(cookiesOf(callback));
   expect(response.status).toBe(200);
-  const body = (await response.json()) as { id: string; balance: number };
+  const body = await response.json<{ id: string; balance: number }>();
   expect(body.balance).toBe(1000);
 });
 
@@ -126,18 +126,20 @@ it("同じ人が再びログインすると同じ口座になる", async () => {
   const first = await login();
   const second = await login();
 
-  const firstMe = (await (await me(cookiesOf(first.callback))).json()) as {
+  const firstMe = await (await me(cookiesOf(first.callback))).json<{
     id: string;
-  };
-  const secondMe = (await (await me(cookiesOf(second.callback))).json()) as {
+  }>();
+  const secondMe = await (await me(cookiesOf(second.callback))).json<{
     id: string;
-  };
+  }>();
   expect(secondMe.id).toBe(firstMe.id);
   expect(
     (
-      (await (await me(cookiesOf(second.callback))).json()) as {
+      await (
+        await me(cookiesOf(second.callback))
+      ).json<{
         balance: number;
-      }
+      }>()
     ).balance
   ).toBe(1000);
 });

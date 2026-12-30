@@ -72,7 +72,7 @@ const inVoiceNow = function* () {
 
 client.once(Events.ClientReady, (ready) => {
   console.log(`logged in as ${ready.user.tag}`);
-  setInterval(report, REPORT_INTERVAL_MS);
+  setInterval(() => void report(), REPORT_INTERVAL_MS);
 });
 
 // 切断中の入退室は届かないことがある

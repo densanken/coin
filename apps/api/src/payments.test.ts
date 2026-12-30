@@ -75,7 +75,7 @@ describe("POST /transfers", () => {
     const again = await post("/transfers", body, { userId: from, key });
 
     expect(first.status).toBe(201);
-    const result = (await first.json()) as { transactionId: string };
+    const result = await first.json<{ transactionId: string }>();
     expect(result).toEqual({ transactionId: expect.any(String), amount: 30 });
     expect(again.status).toBe(201);
     expect(await again.json()).toEqual(result);

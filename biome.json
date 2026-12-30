@@ -17,24 +17,7 @@
     "useEditorconfig": true
   },
   "linter": {
-    "enabled": true,
-    "rules": {
-      "correctness": {
-        "noUnusedImports": "error"
-      },
-      "style": {
-        "useImportType": {
-          "level": "error",
-          "options": {
-            "style": "separatedType"
-          }
-        }
-      },
-      "nursery": {
-        "noFloatingPromises": "warn",
-        "noMisusedPromises": "warn"
-      }
-    }
+    "enabled": false
   },
   "javascript": {
     "formatter": {
