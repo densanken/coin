@@ -38,7 +38,7 @@ describe("grant", () => {
         createdAt,
         memo: "アドカレ参加",
       })
-    ).toBe("applied");
+    ).toMatchObject({ status: "applied" });
     expect(await getBalance(db, alice)).toBe(10);
     expect(
       await db
@@ -55,10 +55,11 @@ describe("grant", () => {
       idempotencyKey: key("g1"),
       createdAt,
     };
-    await grant(db, input);
-    expect(await grant(db, { ...input, createdAt: createdAt + 60 })).toBe(
-      "duplicate"
-    );
+    const first = await grant(db, input);
+    expect(await grant(db, { ...input, createdAt: createdAt + 60 })).toEqual({
+      status: "duplicate",
+      transactionId: first.transactionId,
+    });
     expect(await getBalance(db, alice)).toBe(10);
   });
 
@@ -128,7 +129,7 @@ describe("transfer", () => {
         createdAt,
         memo: "お礼",
       })
-    ).toBe("applied");
+    ).toMatchObject({ status: "applied" });
     expect(await getBalance(db, alice)).toBe(6);
     expect(await getBalance(db, bob)).toBe(4);
     expect(
@@ -148,7 +149,7 @@ describe("transfer", () => {
         idempotencyKey: key("t1"),
         createdAt,
       })
-    ).toBe("applied");
+    ).toMatchObject({ status: "applied" });
     expect(await getBalance(db, alice)).toBe(0);
     expect(await getBalance(db, bob)).toBe(10);
   });
@@ -162,7 +163,7 @@ describe("transfer", () => {
         idempotencyKey: key("t1"),
         createdAt,
       })
-    ).toBe("insufficient_balance");
+    ).toEqual({ status: "insufficient_balance" });
     expect(await getBalance(db, alice)).toBe(10);
   });
 
@@ -175,7 +176,7 @@ describe("transfer", () => {
         idempotencyKey: key("t1"),
         createdAt,
       })
-    ).toBe("insufficient_balance");
+    ).toEqual({ status: "insufficient_balance" });
     expect(await getBalance(db, alice)).toBe(10);
     expect(await getBalance(db, bob)).toBe(0);
   });
@@ -201,8 +202,11 @@ describe("transfer", () => {
       idempotencyKey: key("t1"),
       createdAt,
     };
-    await transfer(db, input);
-    expect(await transfer(db, input)).toBe("duplicate");
+    const first = await transfer(db, input);
+    expect(await transfer(db, input)).toEqual({
+      ...first,
+      status: "duplicate",
+    });
     expect(await getBalance(db, alice)).toBe(6);
   });
 
@@ -234,7 +238,7 @@ describe("transfer", () => {
         idempotencyKey: key(injection),
         createdAt,
       })
-    ).toBe("applied");
+    ).toMatchObject({ status: "applied" });
     expect(await getBalance(db, injection)).toBe(0);
     expect(await getBalance(db, alice)).toBe(9);
     expect(await getBalance(db, bob)).toBe(1);
@@ -286,7 +290,7 @@ describe("consume", () => {
         createdAt,
         memo: "スタンプ購入",
       })
-    ).toBe("applied");
+    ).toMatchObject({ status: "applied" });
     expect(await getBalance(db, alice)).toBe(6);
     expect(
       await db
@@ -304,7 +308,7 @@ describe("consume", () => {
         idempotencyKey: key("c1"),
         createdAt,
       })
-    ).toBe("insufficient_balance");
+    ).toEqual({ status: "insufficient_balance" });
     expect(
       await consume(db, {
         fromUserId: bob,
@@ -312,7 +316,7 @@ describe("consume", () => {
         idempotencyKey: key("c2"),
         createdAt,
       })
-    ).toBe("insufficient_balance");
+    ).toEqual({ status: "insufficient_balance" });
     expect(await getBalance(db, alice)).toBe(10);
   });
 
@@ -323,8 +327,8 @@ describe("consume", () => {
       idempotencyKey: key("c1"),
       createdAt,
     };
-    await consume(db, input);
-    expect(await consume(db, input)).toBe("duplicate");
+    const first = await consume(db, input);
+    expect(await consume(db, input)).toEqual({ ...first, status: "duplicate" });
     expect(await getBalance(db, alice)).toBe(6);
   });
 

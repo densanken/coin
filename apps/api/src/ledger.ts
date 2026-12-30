@@ -4,7 +4,11 @@ import { balances, transactions } from "./schema.js";
 
 type Database = ReturnType<typeof drizzle>;
 
-type Result = "applied" | "duplicate" | "insufficient_balance";
+export type Recorded = {
+  status: "applied" | "duplicate";
+  transactionId: string;
+};
+type Result = Recorded | { status: "insufficient_balance" };
 
 export class IdempotencyKeyConflictError extends Error {
   constructor(idempotencyKey: string) {
@@ -23,9 +27,10 @@ const isRecorded = async (
     amount: number;
     memo?: string;
   }
-): Promise<boolean> => {
+): Promise<string | undefined> => {
   const existing = await db
     .select({
+      id: transactions.id,
       fromUserId: transactions.fromUserId,
       toUserId: transactions.toUserId,
       amount: transactions.amount,
@@ -35,7 +40,7 @@ const isRecorded = async (
     .where(eq(transactions.idempotencyKey, idempotencyKey))
     .get();
   if (!existing) {
-    return false;
+    return undefined;
   }
   if (
     existing.fromUserId !== expected.fromUserId ||
@@ -45,7 +50,7 @@ const isRecorded = async (
   ) {
     throw new IdempotencyKeyConflictError(idempotencyKey);
   }
-  return true;
+  return existing.id;
 };
 
 export const getBalance = async (
@@ -69,17 +74,23 @@ export const grant = async (
     createdAt: number;
     memo?: string;
   }
-): Promise<Exclude<Result, "insufficient_balance">> => {
+): Promise<Recorded> => {
   const inserted = await db
     .insert(transactions)
     .values({ id: crypto.randomUUID(), ...input })
     .onConflictDoNothing({ target: transactions.idempotencyKey })
     .returning({ id: transactions.id });
-  if (inserted.length > 0) {
-    return "applied";
+  if (inserted[0]) {
+    return { status: "applied", transactionId: inserted[0].id };
   }
-  await isRecorded(db, input.idempotencyKey, { ...input, fromUserId: null });
-  return "duplicate";
+  const transactionId = await isRecorded(db, input.idempotencyKey, {
+    ...input,
+    fromUserId: null,
+  });
+  if (transactionId === undefined) {
+    throw new Error("transaction was not recorded");
+  }
+  return { status: "duplicate", transactionId };
 };
 
 type SpendInput = {
@@ -117,12 +128,13 @@ const spend = async (
     )
     .onConflictDoNothing({ target: transactions.idempotencyKey })
     .returning({ id: transactions.id });
-  if (inserted.length > 0) {
-    return "applied";
+  if (inserted[0]) {
+    return { status: "applied", transactionId: inserted[0].id };
   }
-  return (await isRecorded(db, idempotencyKey, input))
-    ? "duplicate"
-    : "insufficient_balance";
+  const transactionId = await isRecorded(db, idempotencyKey, input);
+  return transactionId === undefined
+    ? { status: "insufficient_balance" }
+    : { status: "duplicate", transactionId };
 };
 
 export const transfer = (
