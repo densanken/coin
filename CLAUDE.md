@@ -35,9 +35,9 @@ CCS（densanken）のコインシステム。TypeScript の pnpm モノレポ。
 - Web のログイン（OIDC の `authorization_code` と PKCE）: `/auth/login` → 認可サーバー → `/auth/callback`（ID トークンを検証し、`sub` で `ensureAccount`）→ `WEB_URL`。ログイン状態は署名付き Cookie（`SESSION_SECRET`）で持ち、D1 には書かない。設定はすべて環境変数（`apps/api/src/env.d.ts`）。
 - 口座（`users`）はログインするアカウント（ID トークンの `sub`）1 つにつき 1 つ。初めてのログインで作り、同じトランザクションで登録ボーナスを付ける（`apps/api/src/accounts.ts` の `ensureAccount`）。報告をきっかけに口座を作らない。
 - Discord ID と `sub` の対応は D1 に持たない。報告のたびにまとめて問い合わせる（`apps/api/src/links.ts`。問い合わせ先が未提供なので、手元とテストは `DISCORD_LINKS_JSON` や差し替えた実装を使う）。
-- `transactions` は追記専用（UPDATE と DELETE はトリガーで禁止）。誤りは逆向きの取引を足して直す。`balances` は `transactions` の INSERT トリガーで更新するキャッシュ。
+- `transactions` は追記専用（UPDATE と DELETE はトリガーで禁止）。誤りは逆向きの取引を足して直す。`balances` は `transactions` の INSERT トリガーで更新するキャッシュ。残高はリアクションの取り消しでマイナスになりうる（送金・利用は `apps/api/src/ledger.ts` で残高を確かめる）。
 - 残高と取引履歴の照合（`apps/api/src/reconcile.ts`、`index.ts` の `scheduled`）は実装済みだが、Cron を設定していないので今は実行されない。動かすときは `wrangler.jsonc` に `triggers.crons` を足す。
-- 活動へのポイント付与: Bot が `DISCORD_GUILD_IDS` のサーバーだけで、チャット・VC・リアクションを貯め、5 分ごとに `PUT /activity-reports/{reportId}`（`BOT_API_TOKEN` の Bearer 認証）へ送る。判定と換算は口座単位で API が行う（`apps/api/src/rewards.ts`、規則は `planFor` で選ぶ）。記録は `apps/api/src/activity.ts`。集計（`activity_progress`）は口座 × 種類 × 日で当日と前日だけ持つ。報告 ID（`activity_reports`、2 日保持）で二重計上を防ぐ。送れなかった報告は Bot がファイルに残し、同じ ID で送り直す。
+- 活動へのポイント付与: Bot が `DISCORD_GUILD_IDS` のサーバーだけで、チャット・VC・リアクションを貯め、5 分ごとに `PUT /activity-reports/{reportId}`（`BOT_API_TOKEN` の Bearer 認証）へ送る。判定と換算は口座単位で API が行う（`apps/api/src/rewards.ts`、規則は `planFor` で選ぶ）。記録は `apps/api/src/activity.ts`。集計（`activity_progress`）は口座 × 種類 × 日で当日と前日だけ持つ。報告 ID（`activity_reports`、2 日保持）で二重計上を防ぐ。ポイントが付いたリアクションは `reaction_grants` に残し、120 分以内に外されたら、した側から引く。送れなかった報告は Bot がファイルに残し、同じ ID で送り直す。
 - 部員の送金・利用（`apps/api/src/payments.ts`）は Cookie 認証なので、Origin の確認と `Idempotency-Key` を必須にしている。
 - 本番で Docker を使うのは、Discord Gateway API が必要な Bot だけ。スラッシュコマンドは Workers の HTTP interactions で受ける。
 - 認証は差し替えやすく作る。
