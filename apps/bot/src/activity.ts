@@ -1,13 +1,21 @@
+export type ReactionTarget = { messageId: string; emoji: string };
+
 // ミリ秒
 export type ActivityEvent =
   | { discordId: string; kind: "chat" | "voice"; start: number; end: number }
-  | {
+  | (ReactionTarget & {
       discordId: string;
       kind: "reaction";
       messageAuthorDiscordId: string;
       start: number;
       end: number;
-    };
+    })
+  | (ReactionTarget & {
+      discordId: string;
+      kind: "reaction_remove";
+      start: number;
+      end: number;
+    });
 
 export class ActivityTracker {
   #events: ActivityEvent[] = [];
@@ -20,12 +28,28 @@ export class ActivityTracker {
   recordReaction(
     discordId: string,
     messageAuthorDiscordId: string,
+    target: ReactionTarget,
     at: number
   ): void {
     this.#events.push({
       discordId,
       kind: "reaction",
       messageAuthorDiscordId,
+      ...target,
+      start: at,
+      end: at,
+    });
+  }
+
+  recordReactionRemove(
+    discordId: string,
+    target: ReactionTarget,
+    at: number
+  ): void {
+    this.#events.push({
+      discordId,
+      kind: "reaction_remove",
+      ...target,
       start: at,
       end: at,
     });

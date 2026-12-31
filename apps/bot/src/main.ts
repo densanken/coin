@@ -94,25 +94,56 @@ client.on(Events.MessageCreate, (message) => {
   }
 });
 
-type ReactionAdd = {
+type ReactionRemove = {
   user_id: string;
   guild_id?: string;
+  message_id: string;
+  emoji: { id: string | null; name: string | null };
+};
+type ReactionAdd = ReactionRemove & {
   message_author_id?: string;
   member?: { user?: { bot?: boolean } };
 };
 
+const targetOf = (data: ReactionRemove) => {
+  const emoji = data.emoji.id ?? data.emoji.name;
+  return emoji ? { messageId: data.message_id, emoji } : undefined;
+};
+
 // メッセージがキャッシュになくても書いた人がわかるよう、生のイベントを使う
 client.ws.on(GatewayDispatchEvents.MessageReactionAdd, (data: ReactionAdd) => {
+  const target = targetOf(data);
   if (
     data.guild_id !== undefined &&
     guildIds.has(data.guild_id) &&
     data.member?.user?.bot !== true &&
     data.message_author_id !== undefined &&
-    data.message_author_id !== data.user_id
+    data.message_author_id !== data.user_id &&
+    target !== undefined
   ) {
-    tracker.recordReaction(data.user_id, data.message_author_id, Date.now());
+    tracker.recordReaction(
+      data.user_id,
+      data.message_author_id,
+      target,
+      Date.now()
+    );
   }
 });
+
+// まとめて消されたときやメッセージの削除では引かない
+client.ws.on(
+  GatewayDispatchEvents.MessageReactionRemove,
+  (data: ReactionRemove) => {
+    const target = targetOf(data);
+    if (
+      data.guild_id !== undefined &&
+      guildIds.has(data.guild_id) &&
+      target !== undefined
+    ) {
+      tracker.recordReactionRemove(data.user_id, target, Date.now());
+    }
+  }
+);
 
 client.on(Events.VoiceStateUpdate, (before, after) => {
   const now = Date.now();

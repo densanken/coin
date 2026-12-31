@@ -89,17 +89,29 @@ describe("ActivityTracker", () => {
     ]);
   });
 
-  it("リアクションはした人と、メッセージを書いた人を貯める", () => {
+  it("リアクションはした人、メッセージを書いた人、メッセージと絵文字を貯め、外したことも貯める", () => {
     const tracker = new ActivityTracker();
-    tracker.recordReaction("1", "2", 1000);
+    const target = { messageId: "3", emoji: "👍" };
+    tracker.recordReaction("1", "2", target, 1000);
+    tracker.recordReactionRemove("1", target, 2000);
 
     expect(tracker.drain(minute)).toEqual([
       {
         discordId: "1",
         kind: "reaction",
         messageAuthorDiscordId: "2",
+        messageId: "3",
+        emoji: "👍",
         start: 1000,
         end: 1000,
+      },
+      {
+        discordId: "1",
+        kind: "reaction_remove",
+        messageId: "3",
+        emoji: "👍",
+        start: 2000,
+        end: 2000,
       },
     ]);
   });
