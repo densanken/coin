@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RewardRule } from "./rewards.js";
+import type { RewardPlan, RewardRule } from "./rewards.js";
 import {
   DAY_MS,
   dayStartOf,
@@ -14,6 +14,7 @@ import {
 const midnight = Date.UTC(2027, 0, 14, 15);
 const minute = 60 * 1000;
 const plan = planFor("user");
+const unlimited = Number.POSITIVE_INFINITY;
 
 describe("dayStartOf", () => {
   it("日本時間の 0 時で区切る", () => {
@@ -47,27 +48,26 @@ describe("チャット", () => {
   const rule = plan.rules.chat;
   const empty = { units: 0, points: 0 };
 
-  it("1〜20 件目は 5 ポイント、21〜70 件目は 1 ポイント", () => {
-    expect(settle(empty, 20, rule, 300)).toMatchObject({
-      granted: 100,
+  it("1〜20 件目は 50 ポイント、21〜70 件目は 10 ポイント", () => {
+    expect(settle(empty, 20, rule, unlimited)).toMatchObject({
+      granted: 1000,
       units: 20,
     });
-    expect(settle(empty, 22, rule, 300).granted).toBe(102);
-    expect(settle(empty, 70, rule, 300).granted).toBe(150);
+    expect(settle(empty, 22, rule, unlimited).granted).toBe(1020);
+    expect(settle(empty, 70, rule, unlimited).granted).toBe(1500);
   });
 
-  it("71 件目からはポイントにしない", () => {
-    expect(settle({ units: 70, points: 150 }, 5, rule, 300)).toMatchObject({
-      granted: 0,
-      points: 150,
-    });
+  it("71 件目からは 1 ポイントで、上限はない", () => {
+    expect(
+      settle({ units: 70, points: 1500 }, 1000, rule, unlimited)
+    ).toMatchObject({ granted: 1000, points: 2500 });
   });
 
   it("段をまたいでも続きから数える", () => {
-    const first = settle(empty, 18, rule, 300);
-    expect(settle(first, 4, rule, 300)).toMatchObject({
-      granted: 12,
-      points: 102,
+    const first = settle(empty, 18, rule, unlimited);
+    expect(settle(first, 4, rule, unlimited)).toMatchObject({
+      granted: 120,
+      points: 1020,
     });
   });
 });
@@ -75,16 +75,16 @@ describe("チャット", () => {
 describe("VC", () => {
   const rule = plan.rules.voice;
 
-  it("1 分で 1 ポイント、端数は次に持ち越す", () => {
-    const first = settle({ units: 0, points: 0 }, 90 * 1000, rule, 300);
-    expect(first).toMatchObject({ granted: 1, units: 90 * 1000 });
-    expect(settle(first, 30 * 1000, rule, 300).granted).toBe(1);
+  it("150 分までは 1 分 10 ポイント、端数は次に持ち越す", () => {
+    const first = settle({ units: 0, points: 0 }, 90 * 1000, rule, unlimited);
+    expect(first).toMatchObject({ granted: 10, units: 90 * 1000 });
+    expect(settle(first, 30 * 1000, rule, unlimited).granted).toBe(10);
   });
 
-  it("150 ポイントまで", () => {
+  it("151 分目からは 1 分 1 ポイントで、上限はない", () => {
     expect(
-      settle({ units: 0, points: 0 }, 200 * minute, rule, 300).granted
-    ).toBe(150);
+      settle({ units: 0, points: 0 }, 1000 * minute, rule, unlimited).granted
+    ).toBe(1500 + 850);
   });
 });
 
@@ -94,7 +94,18 @@ it("1 日の上限までの残りより多くは付与しない", () => {
   ).toMatchObject({ granted: 10, points: 10 });
 });
 
-it("チャットと VC は合わせて 1 日 300 ポイントまで、リアクションは別に数える", () => {
+it("今は 1 日の合計の上限を設けていない", () => {
+  const pointsOf = () => 100_000;
+  for (const kind of ["chat", "voice"] as const) {
+    expect(roomFor(plan, kind, pointsOf)).toBe(unlimited);
+  }
+});
+
+it("合計の上限を設ければ、対象の種類のポイントを合わせて数える", () => {
+  const capped: RewardPlan = {
+    ...plan,
+    dailyCaps: [{ kinds: ["chat", "voice"], points: 300 }],
+  };
   const points = {
     chat: 100,
     voice: 150,
@@ -103,14 +114,9 @@ it("チャットと VC は合わせて 1 日 300 ポイントまで、リアク�
   };
   const pointsOf = (kind: keyof typeof points) => points[kind];
 
-  expect(roomFor(plan, "chat", pointsOf)).toBe(50);
-  expect(roomFor(plan, "voice", pointsOf)).toBe(50);
-  expect(roomFor(plan, "reaction_given", pointsOf)).toBe(
-    Number.POSITIVE_INFINITY
-  );
-  expect(roomFor(plan, "reaction_received", pointsOf)).toBe(
-    Number.POSITIVE_INFINITY
-  );
+  expect(roomFor(capped, "chat", pointsOf)).toBe(50);
+  expect(roomFor(capped, "voice", pointsOf)).toBe(50);
+  expect(roomFor(capped, "reaction_given", pointsOf)).toBe(unlimited);
 });
 
 describe("リアクション", () => {

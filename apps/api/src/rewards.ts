@@ -25,20 +25,24 @@ export type RewardPlan = {
 
 const PLAN: RewardPlan = {
   rules: {
-    // 1〜20 件目 5pt、21〜70 件目 1pt
+    // 1〜20 件目 50pt、21〜70 件目 10pt、それより後は 1pt
     chat: {
       measure: { type: "count", cooldownMs: 60 * 1000 },
       unitsPerStep: 1,
       tiers: [
-        { upTo: 20, points: 5 },
-        { upTo: 70, points: 1 },
+        { upTo: 20, points: 50 },
+        { upTo: 70, points: 10 },
+        { upTo: Number.POSITIVE_INFINITY, points: 1 },
       ],
     },
-    // 1 分 1pt、150pt まで
+    // 150 分まで 1 分 10pt、それより後は 1 分 1pt
     voice: {
       measure: { type: "duration" },
       unitsPerStep: 60 * 1000,
-      tiers: [{ upTo: 150, points: 1 }],
+      tiers: [
+        { upTo: 150, points: 10 },
+        { upTo: Number.POSITIVE_INFINITY, points: 1 },
+      ],
     },
     // 1〜5 件目 20pt、6〜25 件目 5pt（200pt まで）
     reaction_given: {
@@ -56,7 +60,7 @@ const PLAN: RewardPlan = {
       tiers: [{ upTo: Number.POSITIVE_INFINITY, points: 10 }],
     },
   },
-  dailyCaps: [{ kinds: ["chat", "voice"], points: 300 }],
+  dailyCaps: [],
   receivedPerGiver: 5,
 };
 

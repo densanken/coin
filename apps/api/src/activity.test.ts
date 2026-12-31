@@ -109,7 +109,7 @@ describe("recordActivity", () => {
       )
     ).toBe("applied");
 
-    expect(await getBalance(db, userId)).toBe(15 + 13);
+    expect(await getBalance(db, userId)).toBe(3 * 50 + 13 * 10);
     expect(
       (
         await db
@@ -118,27 +118,27 @@ describe("recordActivity", () => {
           .where(eq(transactions.toUserId, userId))
       ).sort((a, b) => a.amount - b.amount)
     ).toEqual([
-      { amount: 13, memo: "VC" },
-      { amount: 15, memo: "チャット" },
+      { amount: 130, memo: "VC" },
+      { amount: 150, memo: "チャット" },
     ]);
   });
 
-  it("チャットは 1〜20 件目が 5 ポイント、21〜70 件目が 1 ポイント、それより後は 0", async () => {
+  it("チャットは 1〜20 件目が 50 ポイント、21〜70 件目が 10 ポイント、それより後は 1 ポイント", async () => {
     const id = discordId();
     const userId = await account(id);
 
     await record(report(chats(id, start, 18)), start + 20 * minute);
-    expect(await getBalance(db, userId)).toBe(90);
+    expect(await getBalance(db, userId)).toBe(900);
     await record(
       report(chats(id, start + 18 * minute, 4)),
       start + 25 * minute
     );
-    expect(await getBalance(db, userId)).toBe(102);
+    expect(await getBalance(db, userId)).toBe(1020);
     await record(
       report(chats(id, start + 22 * minute, 60)),
       start + 90 * minute
     );
-    expect(await getBalance(db, userId)).toBe(150);
+    expect(await getBalance(db, userId)).toBe(1500 + 12);
   });
 
   it("前に数えたチャットから 60 秒たつまでのチャットは数えない", async () => {
@@ -151,10 +151,10 @@ describe("recordActivity", () => {
       start + 10 * minute
     );
 
-    expect(await getBalance(db, userId)).toBe(4 * 5);
+    expect(await getBalance(db, userId)).toBe(4 * 50);
   });
 
-  it("VC は 1 分で 1 ポイント、1 日 150 ポイントまで", async () => {
+  it("VC は 150 分まで 1 分 10 ポイント、それより後は 1 分 1 ポイント", async () => {
     const id = discordId();
     const userId = await account(id);
 
@@ -162,15 +162,15 @@ describe("recordActivity", () => {
       report([voice(id, start, start + 90 * second)]),
       start + 5 * minute
     );
-    expect(await getBalance(db, userId)).toBe(1);
+    expect(await getBalance(db, userId)).toBe(10);
     await record(
       report([voice(id, start + 90 * second, start + 200 * minute)]),
       start + 205 * minute
     );
-    expect(await getBalance(db, userId)).toBe(150);
+    expect(await getBalance(db, userId)).toBe(1500 + 50);
   });
 
-  it("チャットと VC を合わせて 1 日 300 ポイントまで", async () => {
+  it("チャットと VC には 1 日の上限がない", async () => {
     const id = discordId();
     const userId = await account(id);
 
@@ -179,7 +179,7 @@ describe("recordActivity", () => {
       start + 205 * minute
     );
 
-    expect(await getBalance(db, userId)).toBe(300);
+    expect(await getBalance(db, userId)).toBe(1510 + 1550);
   });
 
   it("日が変われば数え直す。日をまたぐ VC はそれぞれの日に分け、端数は持ち越さない", async () => {
@@ -191,7 +191,7 @@ describe("recordActivity", () => {
       report(chats(id, nextDay - 30 * minute, 20)),
       nextDay - 5 * minute
     );
-    expect(await getBalance(db, userId)).toBe(100);
+    expect(await getBalance(db, userId)).toBe(1000);
     await record(
       report([
         ...chats(id, nextDay + minute, 1),
@@ -200,15 +200,15 @@ describe("recordActivity", () => {
       nextDay + 5 * minute
     );
 
-    expect(await getBalance(db, userId)).toBe(100 + 5 + 2 + 2);
+    expect(await getBalance(db, userId)).toBe(1000 + 50 + 20 + 20);
     expect(
       (await progressOf(userId)).map((p) => [p.kind, p.day, p.units, p.points])
     ).toEqual(
       expect.arrayContaining([
-        ["chat", midnight, 20, 100],
-        ["chat", nextDay, 1, 5],
-        ["voice", midnight, 150 * second, 2],
-        ["voice", nextDay, 150 * second, 2],
+        ["chat", midnight, 20, 1000],
+        ["chat", nextDay, 1, 50],
+        ["voice", midnight, 150 * second, 20],
+        ["voice", nextDay, 150 * second, 20],
       ])
     );
   });
@@ -230,7 +230,7 @@ describe("recordActivity", () => {
       nextDay + minute
     );
 
-    expect(await getBalance(db, userId)).toBe(10);
+    expect(await getBalance(db, userId)).toBe(2 * 50);
   });
 
   it("前日の活動は日が変わってから届いても数えるが、それより前は数えない", async () => {
@@ -246,7 +246,7 @@ describe("recordActivity", () => {
       start
     );
 
-    expect(await getBalance(db, userId)).toBe(10);
+    expect(await getBalance(db, userId)).toBe(2 * 50);
   });
 
   it("前日より前の集計と、2 日より前に受けた報告は消す", async () => {
@@ -288,7 +288,7 @@ describe("recordActivity", () => {
       start + 15 * minute
     );
 
-    expect(await getBalance(db, userId)).toBe(12);
+    expect(await getBalance(db, userId)).toBe(120);
   });
 
   it("1 つの口座の複数の Discord ID のチャットにも、まとめてクールタイムをかける", async () => {
@@ -300,7 +300,7 @@ describe("recordActivity", () => {
       start + 5 * minute
     );
 
-    expect(await getBalance(db, userId)).toBe(15);
+    expect(await getBalance(db, userId)).toBe(3 * 50);
   });
 
   it("同じ報告 ID と同じ中身は二度数えず、中身が違えば断る", async () => {
@@ -317,7 +317,7 @@ describe("recordActivity", () => {
       record({ ...input, contentHash: "other" }, start + 10 * minute)
     ).rejects.toThrow(ReportConflictError);
 
-    expect(await getBalance(db, userId)).toBe(10 + 4);
+    expect(await getBalance(db, userId)).toBe(2 * 50 + 4 * 10);
   });
 
   it("端数だけの報告を処理した後に前の報告が再送されても、時間は増えない", async () => {
@@ -348,7 +348,7 @@ describe("recordActivity", () => {
       start + 15 * minute
     );
 
-    expect(await getBalance(db, userId)).toBe(12);
+    expect(await getBalance(db, userId)).toBe(120);
   });
 
   it("同じ報告が同時に届いても 1 回だけ数える", async () => {
@@ -362,7 +362,7 @@ describe("recordActivity", () => {
     ]);
 
     expect(results.sort()).toEqual(["applied", "duplicate"]);
-    expect(await getBalance(db, userId)).toBe(15);
+    expect(await getBalance(db, userId)).toBe(3 * 50);
   });
 
   it("同じ口座の別の報告が同時に届いても、二重に数えず取りこぼさない", async () => {
@@ -380,7 +380,7 @@ describe("recordActivity", () => {
       record(report(reactions(d, a, start, 2)), start + 30 * minute),
     ]);
 
-    expect(await getBalance(db, sender)).toBe(20 * 5 + 5 + 2 * 20);
+    expect(await getBalance(db, sender)).toBe(20 * 50 + 5 * 10 + 2 * 20);
     expect(await getBalance(db, receiver)).toBe(6 * 10);
   });
 
@@ -435,23 +435,7 @@ describe("recordActivity", () => {
       start + 10 * minute
     );
 
-    expect(await getBalance(db, userId)).toBe(9);
-  });
-
-  it("もうポイントにならないチャットでは集計を書き換えない", async () => {
-    const id = discordId();
-    const userId = await account(id);
-    await record(report(chats(id, start, 70)), start + 70 * minute);
-
-    await record(
-      report(chats(id, start + 80 * minute, 5)),
-      start + 90 * minute
-    );
-
-    expect(await getBalance(db, userId)).toBe(150);
-    expect(await progressOf(userId)).toMatchObject([
-      { units: 70, points: 150, lastAt: start + 69 * minute, version: 1 },
-    ]);
+    expect(await getBalance(db, userId)).toBe(90);
   });
 
   it("口座のない人や連携していない Discord ID の活動は数えず、報告は処理済みにする", async () => {
@@ -483,7 +467,7 @@ describe("recordActivity", () => {
     );
 
     expect(await record(input, start)).toBe("applied");
-    expect(await getBalance(db, userId)).toBe(5);
+    expect(await getBalance(db, userId)).toBe(50);
   });
 
   describe("リアクション", () => {
@@ -549,7 +533,7 @@ describe("recordActivity", () => {
         start + 2 * minute
       );
 
-      expect(await getBalance(db, giver)).toBe(2 * 20 + 5);
+      expect(await getBalance(db, giver)).toBe(2 * 20 + 50);
       expect(await getBalance(db, receiver)).toBe(2 * 10);
     });
 
@@ -740,7 +724,7 @@ describe("recordActivity", () => {
       });
     });
 
-    it("チャットと VC の 1 日の上限とは別に数える", async () => {
+    it("チャットや VC とは別に数える", async () => {
       const [a, b] = [discordId(), discordId()];
       const giver = await account(a);
       await account(b);
@@ -754,7 +738,7 @@ describe("recordActivity", () => {
         start + 205 * minute
       );
 
-      expect(await getBalance(db, giver)).toBe(300 + 20);
+      expect(await getBalance(db, giver)).toBe(1510 + 1550 + 20);
     });
   });
 });
@@ -796,7 +780,7 @@ describe("PUT /activity-reports/:reportId", () => {
       409
     );
 
-    expect(await getBalance(db, giver)).toBe(5 + 20);
+    expect(await getBalance(db, giver)).toBe(50 + 20);
     expect(await getBalance(db, receiver)).toBe(10);
   });
 
@@ -819,7 +803,7 @@ describe("PUT /activity-reports/:reportId", () => {
     });
 
     expect(response.status).toBe(204);
-    expect(await getBalance(db, userId)).toBe(5);
+    expect(await getBalance(db, userId)).toBe(50);
   });
 
   it("連携を引けないときは 503 で、記録しない", async () => {
