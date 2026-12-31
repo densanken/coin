@@ -67,14 +67,14 @@ export class ActivityTracker {
   }
 
   leaveAllVoice(at: number): void {
-    for (const discordId of [...this.#inVoice.keys()]) {
+    for (const discordId of this.#inVoice.keys()) {
       this.leaveVoice(discordId, at);
     }
   }
 
   syncVoice(present: Iterable<string>, at: number): void {
     const ids = new Set(present);
-    for (const discordId of [...this.#inVoice.keys()]) {
+    for (const discordId of this.#inVoice.keys()) {
       if (!ids.has(discordId)) {
         this.leaveVoice(discordId, at);
       }

@@ -28,7 +28,7 @@ const discover = (issuer: string): Promise<Metadata> => {
         if (!response.ok) {
           throw new Error(`discovery failed: ${response.status}`);
         }
-        return (await response.json()) as Metadata;
+        return response.json<Metadata>();
       }
     );
     metadata.catch(() => metadataCache.delete(issuer));
@@ -121,7 +121,7 @@ export const finishLogin = async (
   if (!tokenResponse.ok) {
     throw new Error(`token request failed: ${tokenResponse.status}`);
   }
-  const token = (await tokenResponse.json()) as { id_token: string };
+  const token = await tokenResponse.json<{ id_token: string }>();
 
   const { payload } = await jwtVerify(token.id_token, jwks(metadata.jwks_uri), {
     issuer: config.issuer,

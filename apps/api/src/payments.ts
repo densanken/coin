@@ -50,7 +50,7 @@ export const payments = (items: Item[]) => {
     c.set("userId", userId);
     c.set("idempotencyKey", idempotencyKey);
     c.set("body", await c.req.json().catch(() => undefined));
-    await next();
+    return next();
   });
 
   const respond = async (

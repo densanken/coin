@@ -25,7 +25,7 @@ CCS（densanken）のコインシステム。TypeScript の pnpm モノレポ。
   - `apps/bot`: Discord Gateway Bot（Docker の `bot` ステージ、`compose.yaml` の `bot` サービス）。D1 には直接触らず API を呼ぶ。
 - `compose.yaml` は本番の Bot 用サーバーと CI でも使う（`test` と `bot` だけ）。手元の API（wrangler dev）など開発専用の設定は `compose.dev.yaml` に置き、`pnpm docker:dev` で重ねて使う。
 - TypeScript の設定は `tsconfig.base.json` を extends する。
-- lint とフォーマットは Biome（`biome.json`）。ESLint と Prettier は使わない。
+- lint は oxlint（`.oxlintrc.json`、型情報を使うルールあり）、フォーマットは Biome（`biome.json`）。ESLint と Prettier は使わない。
 
 ## 設計上の制約
 
@@ -44,6 +44,7 @@ CCS（densanken）のコインシステム。TypeScript の pnpm モノレポ。
 
 ## Git と PR
 
-- `main` への commit と push は lefthook で禁止している。ブランチを切る。
+- `main` には GitHub のルールセットで PR からだけ入れられ、マージは squash merge だけ。ブランチを切り、PR は意味のまとまりごとに分ける。
+- CI（`.github/workflows/ci.yml`）は lint・test・build を並列に動かし、必須チェックの `ci` ジョブで結果をまとめる。
 - PR タイトルは Conventional Commits（`feat` / `fix` / `docs` / `style` / `refactor` / `perf` / `test` / `build` / `ci` / `chore` / `revert`）。
 - 依存パッケージは公開から 3 日以上経ったものだけ入れる（`minimumReleaseAge`）。
