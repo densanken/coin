@@ -14,12 +14,23 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isDiscordId = (value: unknown): value is string =>
   typeof value === "string" && /^\d{1,20}$/.test(value);
 
+const isEmoji = (value: unknown): value is string =>
+  typeof value === "string" && value.length >= 1 && value.length <= 100;
+
 // null は捨てるイベント
 const parseEvent = (value: unknown): ActivityEvent | null | undefined => {
   if (!isObject(value)) {
     return undefined;
   }
-  const { kind, discordId, start, end, messageAuthorDiscordId } = value;
+  const {
+    kind,
+    discordId,
+    start,
+    end,
+    messageAuthorDiscordId,
+    messageId,
+    emoji,
+  } = value;
   if (
     !isDiscordId(discordId) ||
     !Number.isSafeInteger(start) ||
@@ -30,13 +41,15 @@ const parseEvent = (value: unknown): ActivityEvent | null | undefined => {
     return undefined;
   }
   const span = { discordId, start: start as number, end: end as number };
+  const target =
+    isDiscordId(messageId) && isEmoji(emoji) ? { messageId, emoji } : undefined;
   switch (kind) {
     case "chat":
       return start === end ? { kind, ...span } : undefined;
     case "voice":
       return { kind, ...span };
     case "reaction":
-      if (start !== end) {
+      if (start !== end || target === undefined) {
         return undefined;
       }
       if (
@@ -46,7 +59,11 @@ const parseEvent = (value: unknown): ActivityEvent | null | undefined => {
         return null;
       }
       return isDiscordId(messageAuthorDiscordId)
-        ? { kind, ...span, messageAuthorDiscordId }
+        ? { kind, ...span, ...target, messageAuthorDiscordId }
+        : undefined;
+    case "reaction_remove":
+      return start === end && target !== undefined
+        ? { kind, ...span, ...target }
         : undefined;
     default:
       return undefined;
@@ -69,17 +86,22 @@ const parseEvents = (value: unknown): ActivityEvent[] | undefined => {
 };
 
 const hashOf = async (events: ActivityEvent[]): Promise<string> => {
-  const normalized = events.map((event) =>
-    event.kind === "reaction"
-      ? [
-          event.kind,
-          event.discordId,
-          event.start,
-          event.end,
+  const normalized = events.map((event) => {
+    const span = [event.kind, event.discordId, event.start, event.end];
+    switch (event.kind) {
+      case "reaction":
+        return [
+          ...span,
+          event.messageId,
+          event.emoji,
           event.messageAuthorDiscordId,
-        ]
-      : [event.kind, event.discordId, event.start, event.end]
-  );
+        ];
+      case "reaction_remove":
+        return [...span, event.messageId, event.emoji];
+      default:
+        return span;
+    }
+  });
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(JSON.stringify(normalized))

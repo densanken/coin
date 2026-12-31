@@ -5,12 +5,13 @@ import { describe, expect, it } from "vitest";
 import type { ActivityEvent, ActivityReport } from "./activity.js";
 import { ReportConflictError, recordActivity } from "./activity.js";
 import { app } from "./index.js";
-import { getBalance } from "./ledger.js";
+import { getBalance, transfer } from "./ledger.js";
 import type { DiscordLinks } from "./links.js";
 import { DiscordLinksError } from "./links.js";
 import {
   activityProgress,
   activityReports,
+  reactionGrants,
   transactions,
   users,
 } from "./schema.js";
@@ -72,14 +73,29 @@ const reactions = (
   at: number,
   count: number,
   every = minute
-): ActivityEvent[] =>
+): (ActivityEvent & { kind: "reaction" })[] =>
   Array.from({ length: count }, (_, i) => ({
     discordId: from,
     messageAuthorDiscordId: to,
+    messageId: discordId(),
+    emoji: "👍",
     kind: "reaction",
     start: at + i * every,
     end: at + i * every,
   }));
+const reaction = (from: string, to: string, at: number) =>
+  reactions(from, to, at, 1)[0] as ActivityEvent & { kind: "reaction" };
+const removal = (
+  of: { discordId: string; messageId: string; emoji: string },
+  at: number
+): ActivityEvent => ({
+  discordId: of.discordId,
+  messageId: of.messageId,
+  emoji: of.emoji,
+  kind: "reaction_remove",
+  start: at,
+  end: at,
+});
 
 describe("recordActivity", () => {
   it("チャットと VC をポイントにして付与する", async () => {
@@ -373,13 +389,14 @@ describe("recordActivity", () => {
     const giver = await account(a);
     const [toB, toC] = [await account(b), await account(c)];
     await record(report(reactions(a, b, start, 25)), start + 30 * minute);
-    let interrupted = false;
+    // 1 回目の batch は読み込み、2 回目が書き込み
+    let calls = 0;
     const interrupting = new Proxy(db, {
       get: (target, property) =>
         property === "batch"
           ? async (items: Parameters<typeof db.batch>[0]) => {
-              if (!interrupted) {
-                interrupted = true;
+              calls += 1;
+              if (calls === 2) {
                 await record(
                   report(reactions(a, c, start + 40 * minute + 10 * second, 1)),
                   start + 45 * minute
@@ -397,7 +414,8 @@ describe("recordActivity", () => {
       () => start + 45 * minute
     );
 
-    expect(await getBalance(db, toB)).toBe(25 * 10);
+    expect(calls).toBe(4);
+    expect(await getBalance(db, toB)).toBe(5 * 10);
     expect(await getBalance(db, toC)).toBe(10);
     expect(await progressOf(giver)).toMatchObject([
       { units: 26, lastAt: start + 40 * minute + 10 * second },
@@ -470,19 +488,53 @@ describe("recordActivity", () => {
 
   describe("リアクション", () => {
     it("した側は 1〜5 件目が 20 ポイント、6 件目から 5 ポイントで 1 日 200 ポイントまで。された側は 1 件 10 ポイント", async () => {
-      const [a, b] = [discordId(), discordId()];
-      const [giver, receiver] = [await account(a), await account(b)];
+      const a = discordId();
+      const authors = Array.from({ length: 6 }, () => discordId());
+      const giver = await account(a);
+      const receivers = await Promise.all(authors.map((id) => account(id)));
 
-      await record(report(reactions(a, b, start, 30)), start + 30 * minute);
+      await record(
+        report(
+          authors.flatMap((author, i) =>
+            reactions(a, author, start + i * 5 * minute, 5)
+          )
+        ),
+        start + 30 * minute
+      );
 
       expect(await getBalance(db, giver)).toBe(200);
-      expect(await getBalance(db, receiver)).toBe(300);
+      for (const receiver of receivers) {
+        expect(await getBalance(db, receiver)).toBe(50);
+      }
       expect(
         await db
           .select({ amount: transactions.amount, memo: transactions.memo })
           .from(transactions)
-          .where(eq(transactions.toUserId, receiver))
-      ).toEqual([{ amount: 300, memo: "リアクションされた" }]);
+          .where(eq(transactions.toUserId, receivers[0] as string))
+      ).toEqual([{ amount: 50, memo: "リアクションされた" }]);
+    });
+
+    it("された側は同じ人からのリアクションを 1 日 5 件まで数える", async () => {
+      const [a, b, c] = [discordId(), discordId(), discordId()];
+      await account(a);
+      await account(b);
+      const receiver = await account(c);
+
+      await record(
+        report([...reactions(a, c, start, 4), ...reactions(b, c, start, 3)]),
+        start + 5 * minute
+      );
+      await record(
+        report(reactions(a, c, start + 5 * minute, 2)),
+        start + 10 * minute
+      );
+      expect(await getBalance(db, receiver)).toBe(80);
+
+      await record(
+        report(reactions(a, c, start + day, 1)),
+        start + day + minute
+      );
+      expect(await getBalance(db, receiver)).toBe(90);
     });
 
     it("した人ごとに 60 秒のクールタイムがあり、チャットとは別に数える", async () => {
@@ -502,17 +554,19 @@ describe("recordActivity", () => {
     });
 
     it("した側が上限に達しても、された側には付き、クールタイムも進む", async () => {
-      const [a, b] = [discordId(), discordId()];
-      const [giver, receiver] = [await account(a), await account(b)];
+      const [a, b, c] = [discordId(), discordId(), discordId()];
+      const giver = await account(a);
+      await account(b);
+      const receiver = await account(c);
       await record(report(reactions(a, b, start, 25)), start + 30 * minute);
 
       await record(
-        report(reactions(a, b, start + 30 * minute, 3, 30 * second)),
+        report(reactions(a, c, start + 30 * minute, 3, 30 * second)),
         start + 35 * minute
       );
 
       expect(await getBalance(db, giver)).toBe(200);
-      expect(await getBalance(db, receiver)).toBe(25 * 10 + 2 * 10);
+      expect(await getBalance(db, receiver)).toBe(2 * 10);
     });
 
     it("自分や同じ口座の別アカウント、口座のない人からのリアクションは数えない", async () => {
@@ -548,6 +602,142 @@ describe("recordActivity", () => {
 
       expect(await getBalance(db, giver)).toBe(2 * 20);
       expect(await getBalance(db, receiver)).toBe(0);
+    });
+
+    describe("取り消し", () => {
+      const revokes = (userId: string) =>
+        db
+          .select({
+            amount: transactions.amount,
+            memo: transactions.memo,
+            toUserId: transactions.toUserId,
+          })
+          .from(transactions)
+          .where(eq(transactions.fromUserId, userId));
+
+      it("120 分以内に外したら、した側からだけ付いた分を引く", async () => {
+        const [a, b] = [discordId(), discordId()];
+        const [giver, receiver] = [await account(a), await account(b)];
+        const first = reaction(a, b, start);
+        const second = reaction(a, b, start + 10 * minute);
+        await record(report([first, second]), start + 15 * minute);
+
+        await record(
+          report([removal(first, start + 120 * minute)]),
+          start + 125 * minute
+        );
+        await record(
+          report([removal(second, start + 10 * minute + 121 * minute)]),
+          start + 135 * minute
+        );
+
+        expect(await getBalance(db, giver)).toBe(20);
+        expect(await getBalance(db, receiver)).toBe(20);
+        expect(await revokes(giver)).toEqual([
+          { amount: 20, memo: "リアクション取り消し", toUserId: null },
+        ]);
+        expect(
+          await db
+            .select({ target: reactionGrants.target })
+            .from(reactionGrants)
+            .where(eq(reactionGrants.userId, giver))
+        ).toEqual([{ target: `${second?.messageId}:👍` }]);
+      });
+
+      it("同じ報告の中で付けて外しても引き、外してから付け直せばまた付く", async () => {
+        const [a, b] = [discordId(), discordId()];
+        const giver = await account(a);
+        await account(b);
+        const added = reaction(a, b, start);
+
+        await record(
+          report([
+            added,
+            removal(added, start + 30 * second),
+            { ...added, start: start + 2 * minute, end: start + 2 * minute },
+          ]),
+          start + 5 * minute
+        );
+        expect(await getBalance(db, giver)).toBe(20);
+
+        await record(
+          report([removal(added, start + 3 * minute)]),
+          start + 5 * minute
+        );
+        await record(
+          report([removal(added, start + 4 * minute)]),
+          start + 5 * minute
+        );
+        expect(await getBalance(db, giver)).toBe(0);
+        expect(await revokes(giver)).toHaveLength(2);
+      });
+
+      it("ポイントが付かなかったリアクションを外しても何もしない", async () => {
+        const [a, b] = [discordId(), discordId()];
+        const giver = await account(a);
+        await account(b);
+        const counted = reaction(a, b, start);
+        const skipped = reaction(a, b, start + 20 * second);
+
+        await record(
+          report([counted, skipped, removal(skipped, start + minute)]),
+          start + 2 * minute
+        );
+
+        expect(await getBalance(db, giver)).toBe(20);
+        expect(await revokes(giver)).toEqual([]);
+      });
+
+      it("外しても件数は戻さない", async () => {
+        const [a, b] = [discordId(), discordId()];
+        const giver = await account(a);
+        await account(b);
+        const first = reaction(a, b, start);
+        await record(
+          report([first, ...reactions(a, b, start + minute, 4)]),
+          start + 5 * minute
+        );
+
+        await record(
+          report([
+            removal(first, start + 10 * minute),
+            ...reactions(a, b, start + 10 * minute, 1),
+          ]),
+          start + 15 * minute
+        );
+
+        expect(await getBalance(db, giver)).toBe(4 * 20 + 5);
+      });
+
+      it("残高がマイナスになっても引き、マイナスの間は送金できない", async () => {
+        const [a, b] = [discordId(), discordId()];
+        const [giver, receiver] = [await account(a), await account(b)];
+        const added = reaction(a, b, start);
+        await record(report([added]), start + minute);
+        await transfer(db, {
+          fromUserId: giver,
+          toUserId: receiver,
+          amount: 20,
+          idempotencyKey: crypto.randomUUID(),
+          createdAt: 0,
+        });
+
+        await record(
+          report([removal(added, start + 2 * minute)]),
+          start + 3 * minute
+        );
+
+        expect(await getBalance(db, giver)).toBe(-20);
+        expect(
+          await transfer(db, {
+            fromUserId: giver,
+            toUserId: receiver,
+            amount: 1,
+            idempotencyKey: crypto.randomUUID(),
+            createdAt: 0,
+          })
+        ).toEqual({ status: "insufficient_balance" });
+      });
     });
 
     it("チャットと VC の 1 日の上限とは別に数える", async () => {
@@ -616,7 +806,14 @@ describe("PUT /activity-reports/:reportId", () => {
 
     const response = await put(crypto.randomUUID(), {
       events: [
-        { kind: "reaction", discordId: id, start, end: start },
+        {
+          kind: "reaction",
+          discordId: id,
+          messageId: "1",
+          emoji: "👍",
+          start,
+          end: start,
+        },
         ...chats(id, start, 1),
       ],
     });
@@ -666,7 +863,15 @@ describe("PUT /activity-reports/:reportId", () => {
       event({ start: -1, end: 0 }),
       event({ end: start - 1 }),
       event({ kind: "chat", end: start + 1 }),
-      event({ kind: "reaction", messageAuthorDiscordId: "abc" }),
+      event({
+        kind: "reaction",
+        messageId: "1",
+        emoji: "👍",
+        messageAuthorDiscordId: "abc",
+      }),
+      event({ kind: "reaction", messageAuthorDiscordId: "1", emoji: "👍" }),
+      event({ kind: "reaction_remove", messageId: "x", emoji: "👍" }),
+      event({ kind: "reaction_remove", messageId: "1", emoji: "" }),
     ]) {
       expect((await put(crypto.randomUUID(), body)).status).toBe(400);
     }

@@ -41,18 +41,14 @@ export const transactions = sqliteTable(
 );
 
 // migrations/0001_triggers.sql のトリガーが更新する
-export const balances = sqliteTable(
-  "balances",
-  {
-    userId: text("user_id")
-      .primaryKey()
-      .references(() => users.id),
-    balance: integer("balance").notNull(),
-  },
-  (table) => [check("balances_balance_check", sql`${table.balance} >= 0`)]
-);
+export const balances = sqliteTable("balances", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id),
+  balance: integer("balance").notNull(),
+});
 
-// WITHOUT ROWID は migrations/0003_activity_reports.sql を手で直している
+// WITHOUT ROWID は migrations/0003_activity_reports.sql と 0004_reaction_grants.sql を手で直している
 export const activityProgress = sqliteTable(
   "activity_progress",
   {
@@ -84,4 +80,23 @@ export const activityReports = sqliteTable(
     receivedAt: integer("received_at").notNull(),
   },
   (table) => [index("activity_reports_received_at_idx").on(table.receivedAt)]
+);
+
+// 取り消せるように、ポイントが付いたリアクションを残す
+export const reactionGrants = sqliteTable(
+  "reaction_grants",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    // メッセージ ID と絵文字
+    target: text("target").notNull(),
+    // ミリ秒
+    at: integer("at").notNull(),
+    points: integer("points").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.target, table.at] }),
+    index("reaction_grants_at_idx").on(table.at),
+  ]
 );

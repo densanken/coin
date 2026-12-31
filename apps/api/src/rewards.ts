@@ -19,6 +19,8 @@ export type RewardRule = {
 export type RewardPlan = {
   rules: Record<ProgressKind, RewardRule>;
   dailyCaps: { kinds: ProgressKind[]; points: number }[];
+  // 同じ人からのリアクションを 1 日に何件まで数えるか
+  receivedPerGiver: number;
 };
 
 const PLAN: RewardPlan = {
@@ -47,7 +49,7 @@ const PLAN: RewardPlan = {
         { upTo: 25, points: 5 },
       ],
     },
-    // 10pt、上限なし
+    // 10pt、上限なし（同じ人からは receivedPerGiver 件まで）
     reaction_received: {
       measure: { type: "count", cooldownMs: 0 },
       unitsPerStep: 1,
@@ -55,7 +57,10 @@ const PLAN: RewardPlan = {
     },
   },
   dailyCaps: [{ kinds: ["chat", "voice"], points: 300 }],
+  receivedPerGiver: 5,
 };
+
+export const REACTION_REVOKE_MS = 120 * 60 * 1000;
 
 export const SIGNUP_BONUS = 1000;
 

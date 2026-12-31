@@ -244,18 +244,17 @@ describe("transfer", () => {
     expect(await getBalance(db, bob)).toBe(1);
   });
 
-  it("台帳の関数を通らない書き込みでも残高はマイナスにならない", async () => {
-    await expect(
-      db.insert(transactions).values({
-        id: key("direct"),
-        idempotencyKey: key("direct"),
-        fromUserId: bob,
-        toUserId: alice,
-        amount: 1,
-        createdAt,
-      })
-    ).rejects.toThrow();
-    expect(await getBalance(db, alice)).toBe(10);
+  it("台帳の関数を通らない書き込みは、残高がマイナスになっても通す", async () => {
+    await db.insert(transactions).values({
+      id: key("direct"),
+      idempotencyKey: key("direct"),
+      fromUserId: bob,
+      toUserId: alice,
+      amount: 1,
+      createdAt,
+    });
+    expect(await getBalance(db, alice)).toBe(11);
+    expect(await getBalance(db, bob)).toBe(-1);
   });
 
   it("自分自身には送れない", async () => {
